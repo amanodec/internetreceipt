@@ -1,0 +1,216 @@
+import { RULES } from './site';
+
+export const MAX_GAP = 90_000;
+export const QUARTER = 900_000;
+export type Idle = 'active' | 'idle' | 'locked';
+export type Candidate = {site: string; tab: number; window: number; sound: boolean};
+export type Hint =
+  | {kind:'refresh' | 'focus' | 'idle' | 'uncertain'}
+  | {kind:'tab'; tab:number}
+  | {kind:'activate' | 'window'; window:number}
+  | {kind:'life'; event:'open' | 'close'; tab:number; regular:boolean};
+type Mode = 'active' | 'audio' | 'none';
+type Cursor = {
+  end:number; candidate:Candidate | null; mode:Mode; soundSince:number | null;
+  date:string; stretch:number; visited:boolean; coverageStart:number;
+};
+export type Day = {
+  date:string; version:number; sites:Record<string,{ms:number;visits:number}>;
+  buckets:number[]; coverage:boolean[]; opens:number; closes:number;
+  audio:number; longest:number; partial:boolean; cutoff:number;
+};
+export type Retention = 7|30|90|365;
+export type Voice = 'funny'|'wholesome'|'minimal'|'off';
+export type Theme = 'system'|'light'|'dark';
+export type Preferences = {retention:Retention; archiveStart:string|null; theme:Theme; voice:Voice; siteHumor:boolean};
+export type State = Preferences & {
+  schema:2; rules:string; consent:0 | 1; status:'off' | 'on' | 'paused';
+  zone:string; idle:number; audio:boolean; exclusions:string[];
+  version:number; generation:number; nonce:string; watermark:number;
+  cursor:Cursor | null; recent:{key:string;at:number}[];
+  refs:Record<string,string>; summaryRefs:Record<string,string>;
+};
+export type Days = Record<string,Day>;
+export type Observation = {
+  at:number; end:number; candidate:Candidate | null; idle:Idle; hint:Hint; nonce:string;
+};
+export function initial(zone='UTC'):State {
+  return {schema:2,retention:90,archiveStart:null,theme:'system',voice:'funny',siteHumor:true,summaryRefs:{},rules:RULES,consent:0,status:'off',zone,idle:180,audio:true,
+    exclusions:[],version:1,generation:0,nonce:'',watermark:0,cursor:null,recent:[],refs:{}};
+}
+export function newDay(date:string,version:number):Day {
+  return {date,version,sites:{},buckets:Array(96).fill(0),coverage:Array(96).fill(false),
+    opens:0,closes:0,audio:0,longest:0,partial:false,cutoff:0};
+}
+const formatters = new Map<string,Intl.DateTimeFormat>();
+function civil(epoch:number,zone:string){
+  let formatter=formatters.get(zone);
+  if(!formatter){
+    formatter=new Intl.DateTimeFormat('en-CA',{timeZone:zone,calendar:'gregory',numberingSystem:'latn',
+      year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+    formatters.set(zone,formatter);
+  }
+  const parts=Object.fromEntries(formatter.formatToParts(epoch).map(p=>[p.type,p.value]));
+  const date=parts.year+'-'+parts.month+'-'+parts.day;
+  const quarter=Number(parts.hour)*4+Math.floor(Number(parts.minute)/15);
+  const msInQuarter=(Number(parts.minute)%15*60+Number(parts.second))*1000+epoch%1000;
+  const offset=Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day),Number(parts.hour),Number(parts.minute),Number(parts.second))-Math.floor(epoch/1000)*1000;
+  return {date,quarter,msInQuarter,offset};
+}
+export function dateAt(epoch:number,zone:string){return civil(epoch,zone).date;}
+export function quarterAt(epoch:number,zone:string){return civil(epoch,zone).quarter;}
+export function addDates(date:string,delta:number) {
+  const utc=new Date(date+'T00:00:00Z');
+  utc.setUTCDate(utc.getUTCDate()+delta);
+  return utc.toISOString().slice(0,10);
+}
+export function split(start:number,end:number,zone:string){
+  const slices:{date:string;quarter:number;ms:number;start:number;end:number;completeEnd:boolean}[]=[];
+  while(start<end){
+    const p=civil(start,zone);
+    let boundary=start+QUARTER-p.msInQuarter;
+    // Resolve offset changes that occur before the normal quarter boundary.
+    if(civil(boundary-1,zone).offset!==p.offset){
+      let low=start+1,high=boundary;
+      while(low<high){
+        const mid=Math.floor((low+high)/2);
+        if(civil(mid,zone).offset===p.offset) low=mid+1;
+        else high=mid;
+      }
+      boundary=low;
+    }
+    const next=Math.min(end,boundary);
+    slices.push({date:p.date,quarter:p.quarter,ms:next-start,start,end:next,completeEnd:next===boundary});
+    start=next;
+  }
+  return slices;
+}
+export function total(day:Day){return Object.values(day.sites).reduce((n,s)=>n+s.ms,0);}
+export function prune(state:State,today:string){
+  const first=addDates(today,1-state.retention);
+  const deleted:string[]=[];
+  for(const [date,id] of Object.entries(state.refs)) if(date<first){
+    deleted.push(id); delete state.refs[date];
+  }
+  return deleted;
+}
+function dayFor(state:State,days:Days,date:string){
+  const day=days[date]??(days[date]=newDay(date,state.version));
+  if(day.version!==state.version){
+    day.version=state.version;
+    day.coverage.fill(false);
+    day.partial=true;
+  }
+  return day;
+}
+function partial(state:State,days:Days,at:number){
+  if(state.cursor){
+    const d=dayFor(state,days,state.cursor.date);
+    d.partial=true;
+  }
+  const day=days[dateAt(at,state.zone)];
+  if(day) day.partial=true;
+}
+export function stop(state:State,days:Days){
+  if(state.cursor) partial(state,days,state.cursor.end);
+  state.cursor=null; state.recent=[]; state.generation++;
+}
+function same(a:Candidate|null,b:Candidate|null){
+  return a===null ? b===null : b!==null && a.tab===b.tab && a.window===b.window && a.site===b.site;
+}
+function explains(h:Hint,old:Candidate|null){
+  if(h.kind==='focus'||h.kind==='idle') return true;
+  if(!old) return false;
+  return ((h.kind==='activate'||h.kind==='window')&&h.window===old.window) ||
+    (h.kind==='tab'&&h.tab===old.tab) ||
+    (h.kind==='life'&&h.event==='close'&&h.tab===old.tab);
+}
+export function count(state:State,days:Days,o:Observation){
+  if(o.hint.kind!=='life'||!o.hint.regular) return;
+  const key=o.hint.event+':'+o.hint.tab;
+  state.recent=state.recent.filter(e=>o.at-e.at<=MAX_GAP*2);
+  if(state.recent.some(e=>e.key===key)) return;
+  const d=dayFor(state,days,dateAt(o.at,state.zone));
+  if(state.recent.length>=4096){d.partial=true;return;}
+  state.recent.push({key,at:o.at});
+  if(o.hint.event==='open')d.opens++;else d.closes++;
+  d.cutoff=Math.max(d.cutoff,o.at);
+}
+export function observe(state:State,days:Days,o:Observation){
+  if(state.status!=='on') return;
+  if(o.end<state.watermark || o.at<(state.cursor?.end??0)) return;
+  if(state.nonce!==o.nonce){
+    if(state.cursor) partial(state,days,o.at);
+    state.cursor=null;state.recent=[];state.nonce=o.nonce;
+  }
+  state.watermark=Math.max(state.watermark,o.end);
+  count(state,days,o);
+  const old=state.cursor;
+  const candidate=o.idle==='locked'||!o.candidate||state.exclusions.includes(o.candidate.site)?null:o.candidate;
+  const matching=same(old?.candidate??null,candidate);
+  const gap=old?o.at-old.end:0;
+  const verified=!!old && gap>=0 && gap<=MAX_GAP && o.end-o.at<=2000 &&
+    o.hint.kind!=='uncertain' && (matching || explains(o.hint,old.candidate)) &&
+    (old.mode!=='audio'||(candidate?.sound&&matching)||explains(o.hint,old.candidate)) &&
+    (old.mode!=='active'||o.idle==='active'||explains(o.hint,old.candidate));
+  let stretch=verified?old.stretch:0;
+  let visited=verified&&old.visited;
+  let date=old?.date??dateAt(o.end,state.zone);
+  let coverageStart=verified?old.coverageStart:o.end;
+  if(old&&!verified) partial(state,days,o.at);
+  if(verified&&gap>0){
+    for(const slice of split(old.end,o.at,state.zone)){
+      if(slice.date!==date){date=slice.date;stretch=0;visited=false;}
+      const existing=days[date];
+      const day=dayFor(state,days,date);
+      if(!existing&&dateAt(coverageStart,state.zone)===date&&(civil(coverageStart,state.zone).quarter!==0||civil(coverageStart,state.zone).msInQuarter!==0))day.partial=true;
+      day.cutoff=Math.max(day.cutoff,slice.end);
+      if(slice.completeEnd && coverageStart<=slice.end-QUARTER) day.coverage[slice.quarter]=true;
+      if(old.mode==='none'||!old.candidate) continue;
+      const item=day.sites[old.candidate.site]??(day.sites[old.candidate.site]={ms:0,visits:0});
+      if(!visited){item.visits++;visited=true;}
+      item.ms+=slice.ms; day.buckets[slice.quarter]=(day.buckets[slice.quarter]??0)+slice.ms;
+      if(old.mode==='audio')day.audio+=slice.ms;
+      stretch+=slice.ms;day.longest=Math.max(day.longest,stretch);
+    }
+  }
+  const continuity=verified&&old.mode!=='none'&&candidate!==null;
+  const soundSince=candidate?.sound?(verified&&matching&&old.soundSince!==null?old.soundSince:o.end):null;
+  const mode:Mode=!candidate?'none':o.idle==='active'?'active':
+    state.audio&&soundSince!==null&&o.end-soundSince>=5000?'audio':'none';
+  const currentDate=dateAt(o.end,state.zone);
+  if(currentDate!==date||!continuity||mode==='none')stretch=0;
+  if(currentDate!==date||!continuity||mode==='none'||old?.candidate?.site!==candidate?.site)visited=false;
+  if(o.hint.kind==='uncertain'){
+    state.cursor=null;
+    return;
+  }
+  state.cursor={end:o.end,candidate,mode,soundSince,date:currentDate,stretch,visited,
+    coverageStart};
+  const d=days[currentDate];
+  if(d&&!old)d.partial=true;
+  if(d)d.cutoff=Math.max(d.cutoff,o.end);
+}
+export function offsetChanges(date:string,zone:string){
+  const midnight=Date.parse(date+'T00:00:00Z');
+  // Find the first instant of each civil date independently, including fractional offsets.
+  function boundary(target:string){
+    let low=midnight-36*3600000,high=midnight+60*3600000;
+    while(low<high){
+      const mid=Math.floor((low+high)/2);
+      if(dateAt(mid,zone)<target)low=mid+1;
+      else high=mid;
+    }
+    return low;
+  }
+  const first=boundary(date),next=boundary(addDates(date,1));
+  return first===next||civil(first,zone).offset!==civil(next-1,zone).offset;
+}
+export function compare(today:Day,yesterday:Day,cutoff:number,zone:string){
+  if(today.version!==yesterday.version||cutoff<1||cutoff>96||offsetChanges(today.date,zone)||offsetChanges(yesterday.date,zone))return null;
+  let from=cutoff;
+  while(from>0&&today.coverage[from-1]&&yesterday.coverage[from-1])from--;
+  if(from===cutoff)return null;
+  const delta=today.buckets.slice(from,cutoff).reduce((a,b)=>a+b,0)-yesterday.buckets.slice(from,cutoff).reduce((a,b)=>a+b,0);
+  return {from,to:cutoff,delta};
+}
