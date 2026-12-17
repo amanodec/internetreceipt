@@ -3,10 +3,11 @@ import { Chromium, CHECKPOINT, MAINTENANCE } from '../src/browser';
 import { Coordinator } from '../src/coordinator';
 import { Repository } from '../src/repository';
 import { validCommand } from '../src/protocol';
+import { ChromeReminder, REMINDER_ALARM, REMINDER_NOTIFICATION } from '../src/reminder';
 
 export default defineBackground(() => {
   const port=new Chromium();
-  const coordinator=new Coordinator(new Repository(),port,life=>port.regularTab(life.window,life.tab,life.incognito,life.event==='open'),page=>port.open(page));
+  const coordinator=new Coordinator(new Repository(),port,life=>port.regularTab(life.window,life.tab,life.incognito,life.event==='open'),page=>port.open(page),new ChromeReminder());
   const refresh=()=>{void coordinator.event({kind:'refresh'});};
   chrome.runtime.onInstalled.addListener(details=>{
     refresh();
@@ -16,7 +17,15 @@ export default defineBackground(() => {
   chrome.alarms.onAlarm.addListener(alarm=>{
     if(alarm.name===CHECKPOINT)refresh();
     if(alarm.name===MAINTENANCE)void coordinator.maintenance();
+    if(alarm.name===REMINDER_ALARM)void coordinator.reminderAlarm(alarm.scheduledTime);
   });
+  const clickReminder=(id:string)=>{if(id===REMINDER_NOTIFICATION)void coordinator.reminderClicked();};
+  const registerNotificationClick=()=>{
+    if(chrome.notifications?.onClicked&&!chrome.notifications.onClicked.hasListener(clickReminder))chrome.notifications.onClicked.addListener(clickReminder);
+  };
+  registerNotificationClick();
+  chrome.permissions.onAdded.addListener(permissions=>{if(permissions.permissions?.includes('notifications'))registerNotificationClick();});
+  chrome.permissions.onRemoved.addListener(permissions=>{if(permissions.permissions?.includes('notifications'))void coordinator.reminderPermissionLost();});
   chrome.tabs.onActivated.addListener(({windowId})=>{void coordinator.event({kind:'activate',window:windowId});});
   chrome.tabs.onUpdated.addListener((id,change)=>{
     if(['url','status','discarded','audible','mutedInfo'].some(key=>Object.hasOwn(change,key)))void coordinator.event({kind:'tab',tab:id});

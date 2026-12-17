@@ -1,5 +1,6 @@
 import { characters, type CharacterId } from './characters';
 import { validDay } from "./repository";
+import { validReminderMinute } from "./reminder";
 
 import type { Day, State, Retention, Voice, Theme } from './core';
 
@@ -13,6 +14,7 @@ export type Command =
   | {kind:'delete'; date:string}
   | {kind:'retention'; days:Retention}
   | {kind:'archive'; enabled:boolean}
+  | {kind:'reminder'; enabled:boolean; minute:number}
   | {kind:'preferences'; theme:Theme; voice:Voice; siteHumor:boolean}
   | {kind:'export'; date:string; generation:number; week?:true; includeCharacter?:true};
 export const activities=['active','audio','idle','no-focus','no-site','excluded','locked','checking'] as const;
@@ -22,13 +24,14 @@ export type Report = {
   today:string; dates:string[]; day:Day|null; revision:number; generation:number;
   comparison:{from:number;to:number;delta:number}|null;
   activity:Activity|null; retention:Retention; archiveStart:string|null; archiveDates:string[]; theme:Theme; voice:Voice; siteHumor:boolean;
+  reminderEnabled:boolean; reminderMinute:number; reminderAvailable:boolean;
   periodDays:Day[]; previousDays:Day[]; cutoff:number; recapReady:boolean;
 };
 export type Numbers = {
   date:string; end?:string; cutoff:number; partial:boolean; total:number; opens:number; closes:number;
   siteCount:number; visits:number; longest:number; character?:CharacterId;
 };
-export type Response = {ok:true; report?:Report; numbers?:Numbers} | {ok:false;error:'interrupted'|'stop-failed'|'invalid'|'clock'|'stale'};
+export type Response = {ok:true; report?:Report; numbers?:Numbers} | {ok:false;error:'interrupted'|'stop-failed'|'invalid'|'clock'|'stale'|'reminder-permission'|'reminder-failed'};
 const dateOk=(d:unknown)=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
 const mondayOk=(d:unknown)=>dateOk(d)&&new Date(String(d)+'T00:00:00Z').getUTCDay()===1;
 const retentionOk=(v:unknown)=>[7,30,90,365].includes(v as number);
@@ -48,6 +51,7 @@ export function validCommand(v:unknown):v is Command {
     case 'estimate':return exact('idle','audio')&&idleOk(c.idle)&&typeof c.audio==='boolean';
     case 'retention':return exact('days')&&retentionOk(c.days);
     case 'archive':return exact('enabled')&&typeof c.enabled==='boolean';
+    case 'reminder':return exact('enabled','minute')&&typeof c.enabled==='boolean'&&validReminderMinute(c.minute);
     case 'preferences':return exact('theme','voice','siteHumor')&&themeOk(c.theme)&&voiceOk(c.voice)&&typeof c.siteHumor==='boolean';
     case 'delete':return exact('date')&&dateOk(c.date);
     case 'export':return (exact('date','generation')||exact('date','generation','week')||exact('date','generation','includeCharacter')||exact('date','generation','week','includeCharacter'))&&dateOk(c.date)&&Number.isSafeInteger(c.generation)&&(!Object.hasOwn(c,'week')||c.week===true&&mondayOk(c.date))&&(!Object.hasOwn(c,'includeCharacter')||c.includeCharacter===true);
@@ -59,7 +63,7 @@ const nonnegative=(value:unknown)=>Number.isSafeInteger(value)&&Number(value)>=0
 export function validResponse(value:unknown):value is Response {
   if(!value||typeof value!=='object')return false;
   const r=value as Record<string,unknown>;
-  if(r.ok===false)return ['interrupted','stop-failed','invalid','clock','stale'].includes(String(r.error));
+  if(r.ok===false)return ['interrupted','stop-failed','invalid','clock','stale','reminder-permission','reminder-failed'].includes(String(r.error));
   if(r.ok!==true)return false;
   if(r.numbers!==undefined){
     const n=r.numbers as Partial<Numbers>|null;
@@ -72,6 +76,7 @@ export function validResponse(value:unknown):value is Response {
       !Array.isArray(p.exclusions)||!p.exclusions.every(k=>typeof k==='string')||
       !retentionOk(p.retention)||!(p.archiveStart===null||dateOk(p.archiveStart))||!Array.isArray(p.archiveDates)||!p.archiveDates.every(dateOk)||!themeOk(p.theme)||!voiceOk(p.voice)||typeof p.siteHumor!=='boolean'||
       !Array.isArray(p.periodDays)||!Array.isArray(p.previousDays)||![...p.periodDays,...p.previousDays].every(d=>d&&validDay(d,d.date))||!nonnegative(p.cutoff)||Number(p.cutoff)>96||typeof p.recapReady!=='boolean'||
+      typeof p.reminderEnabled!=='boolean'||!validReminderMinute(p.reminderMinute)||typeof p.reminderAvailable!=='boolean'||
       !nonnegative(p.generation)||!nonnegative(p.revision)||
       (p.status==='on'?!activities.includes(p.activity as Activity):p.activity!==null)||
       (p.day!==null&&(!p.day||!validDay(p.day,p.day.date))))return false;

@@ -257,8 +257,12 @@ try{
   if(!resetDamaged.ok||resetDamaged.report.status!=='off')throw Error('Damaged reset failed');
   console.log('damaged storage reset',resetDamaged.report.status);
   await cdp('Browser.close').catch(()=>{});
-  await wait(500);
-  const netlog=JSON.parse(await readFile(profile+'/netlog.json','utf8'));
+  // Browser.close can acknowledge before the netlog writer finishes flushing.
+  let netlog;
+  for(let i=0;i<30;i++){
+    try{netlog=JSON.parse(await readFile(profile+'/netlog.json','utf8'));break;}catch{await wait(200);}
+  }
+  if(!netlog)throw Error('Netlog did not finish flushing');
   const extensionRequests=netlog.events.filter(e=>{
     const p=e.params??{};
     return typeof p.url==='string'&&/^https?:/.test(p.url)&&JSON.stringify(p).includes(root.slice(0,-1));

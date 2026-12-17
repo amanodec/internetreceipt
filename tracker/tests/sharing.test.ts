@@ -6,20 +6,44 @@ import { deliver, supportsShare } from '../src/delivery';
 
 function period() {
   const d = newDay('2026-12-17', 1);
-  d.sites = {'youtube.com':{ms:3600000,visits:3}, 'github.com':{ms:600000,visits:2}, 'secret.example.com':{ms:600001,visits:1}};
+  d.sites = {'youtube.com':{ms:3600000,visits:3}, 'github.com':{ms:600000,visits:2}, 'private-example.com':{ms:600001,visits:1}};
   d.coverage.fill(true); d.opens=40;
   return foldPeriod('day', d.date, d.date, [d], null, 'UTC');
 }
-it('starts with no names and pools exact hidden milliseconds; highlights propose only reviewed keys',()=>{
+it('starts with no names and pools exact hidden milliseconds; highlights propose actual leading sites',()=>{
   const p=period(), s=emptySelection();
-  expect(highlights(p).map(site=>site.key)).toEqual(['youtube.com','github.com']);
+  expect(highlights(p).map(site=>site.key)).toEqual(['youtube.com','private-example.com','github.com']);
   const model=project(p,s,'portrait','funny',true,[]);
   expect(model).toMatchObject({rows:[],hiddenMs:p.total,character:'collector'});
-  expect(JSON.stringify(model)).not.toMatch(/youtube|github|secret/);
+  expect(JSON.stringify(model)).not.toMatch(/youtube|github|private-example/);
   const selected=project(p,selectSite(s,'github.com',true),'portrait','funny',true,[]);
   expect(selected).toMatchObject({rows:[{key:'github.com',ms:600000}],hiddenMs:4200001});
-  const renamed={...p,sites:p.sites.map(site=>site.key==='secret.example.com'?{...site,key:'other.example.com'}:site)};
+  const renamed={...p,sites:p.sites.map(site=>site.key==='private-example.com'?{...site,key:'other-example.com'}:site)};
   expect(project(renamed,selectSite(s,'github.com',true),'portrait','funny',true,[])).toEqual(selected);
+});
+it('proposes up to three top recorded sites from any domain, skipping exclusions and preserving stable rank',()=>{
+  const p=period();
+  const d=newDay('2026-12-17',1);
+  d.sites={'example.org':{ms:700000,visits:1},'example.net':{ms:800000,visits:2},'example.com':{ms:700000,visits:1},'youtube.com':{ms:600000,visits:1}};
+  const ranked=foldPeriod('day',d.date,d.date,[d],null,'UTC');
+  expect(highlights(ranked).map(site=>site.key)).toEqual(['example.net','example.com','example.org']);
+  expect(highlights(ranked,['example.net']).map(site=>site.key)).toEqual(['example.com','example.org','youtube.com']);
+  expect(highlights(ranked,['example.net','example.org','youtube.com']).map(site=>site.key)).toEqual(['example.com']);
+  expect(highlights(ranked,ranked.sites.map(site=>site.key))).toEqual([]);
+  const before=project(p,emptySelection(),'portrait','funny',true,[]);
+  expect(before).toMatchObject({rows:[]});
+  const approved={...emptySelection(),names:highlights(p).map(site=>site.key),joke:'private-example.com'};
+  const projected=project(p,approved,'portrait','funny',true,[]);
+  expect(projected).toMatchObject({rows:[{key:'youtube.com',ms:3600000},{key:'private-example.com',ms:600001},{key:'github.com',ms:600000}],hiddenMs:0});
+  expect(projected).not.toHaveProperty('joke');
+});
+it('keeps partial-coverage detail out of the printable public projection',()=>{
+  const p=period(),selection=selectSite(emptySelection(),'github.com',true);
+  const complete=project({...p,partial:false},selection,'portrait','funny',true,[]);
+  const partial=project({...p,partial:true},selection,'portrait','funny',true,[]);
+  expect(partial).toEqual(complete);
+  expect(partial).not.toHaveProperty('partial');
+  expect(partial).toMatchObject({hiddenMs:4200001,rows:[{key:'github.com',ms:600000}]});
 });
 it('requires affirmative site joke approval, clears it on hiding and honors both voice switches',()=>{
   const p=period(), s={...selectSite(emptySelection(),'youtube.com',true),joke:'youtube.com'};

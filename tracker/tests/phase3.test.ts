@@ -19,12 +19,12 @@ it('folds weekly sites by union, sums visits, and keeps missing dates distinct',
   expect(p.sites[0]!.visits).toBe(6);expect(p.buckets.filter(x=>x===null)).toHaveLength(5);
   expect(personality(p)).toBeNull();
 });
-it('uses exact thresholds and suppresses voice and partial historical characters',()=>{
+it('uses exact thresholds and suppresses voice while allowing recorded historical characters',()=>{
   const d=recorded(date),p=foldPeriod('day',date,date,[d],null,'UTC');
   expect(personality(p)?.id).toBe('collector');
   expect(observation(p,'off',true)).toBeNull();
   expect(observation({...p,activeOpens:29},'minimal',false)?.text).toContain('31');
-  d.partial=true;expect(personality(foldPeriod('day',date,'2026-12-18',[d],null,'UTC'))).toBeNull();
+  d.partial=true;expect(personality(foldPeriod('day',date,'2026-12-18',[d],null,'UTC'))?.id).toBe('collector');
 });
 it('honors configurable retention and seals prospective summaries independently',async()=>{
   const repo=new Repository(crypto.randomUUID()), snap=await repo.read();
@@ -120,17 +120,33 @@ it('uses only normalized canonical domain roots and standard aliases for cached 
   for(const invalid of ['www.youtube.com','youtube.com/watch','youtube.com?secret=1','http://youtube.com','127.0.0.1','localhost'])expect(iconRoots(invalid)).toEqual([]);
 });
 
-it('explains missing personalities without changing the approved eligibility rules',async()=>{
+it('explains missing personalities in plain language using aggregate thresholds',async()=>{
   const {personalityUnavailable}=await import('../src/period');
   const day=recorded(date),period=foldPeriod('day',date,date,[day],null,'UTC');
   expect(personalityUnavailable({...period,total:600000})).toContain('30 min');
   expect(personalityUnavailable({...period,visits:4})).toContain('5 site visits');
-  expect(personalityUnavailable({...period,ongoing:false,partial:true})).toContain('incomplete coverage');
+  expect(personality({...period,ongoing:false,partial:true})?.id).toBe('collector');
   const uncovered={...period,days:[{...day,coverage:Array(96).fill(false)}]};
-  expect(personality(uncovered)).toBeNull();
-  expect(personalityUnavailable(uncovered)).toContain('15-minute');
+  expect(personality(uncovered)?.id).toBe('collector');
   const unmatched={...period,activeOpens:1,visits:6,longest:600000,sites:period.sites.map(site=>({...site,visits:2}))};
   expect(personality(unmatched)).toBeNull();
-  expect(personalityUnavailable(unmatched)).toContain('none of the eight');
+  expect(personalityUnavailable(unmatched)).toBe('Your browsing style is still taking shape.');
   expect(personality(period)?.id).toBe('collector');
+});
+
+
+it('earns a personality from synthetic recorded activity even with no comparable quarters',async()=>{
+  const {dayComparison}=await import('../src/period');
+  const synthetic=(date:string)=>{
+    const day=newDay(date,1);
+    [12,6,5,4,3,3,3,2].forEach((minutes,index)=>{day.sites[`site${index}.com`]={ms:minutes*60000,visits:8-index%4};});
+    day.buckets.splice(64,4,480000,600000,600000,600000);day.partial=true;day.opens=8;day.longest=180000;
+    return day;
+  };
+  const d=synthetic(date),prior=synthetic('2026-12-16'),earlier=synthetic('2026-12-15');
+  expect(personality(foldPeriod('day',date,date,[d],null,'UTC'))?.id).toBe('surfer');
+  expect(personality(foldPeriod('day',date,'2026-12-18',[d],null,'UTC'))?.id).toBe('surfer');
+  expect(personality(foldPeriod('week',monday(date),date,[earlier,prior,d],null,'UTC'))?.id).toBe('surfer');
+  expect(personality(foldPeriod('week',monday(date),'2026-12-22',[earlier,prior,d],null,'UTC'))?.id).toBe('surfer');
+  expect(dayComparison(d,prior,68,'UTC')).toBeNull();
 });

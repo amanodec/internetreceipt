@@ -19,7 +19,7 @@ STYLES = ['Original', 'Midnight', 'Terminal']
 RATIOS = {'Story': (1080, 1920), 'Portrait': (1080, 1350), 'Square': (1080, 1080)}
 
 # Seed complete synthetic coverage for one week. No production fixture or worker inspector.
-SEED = '''async ({rename=false,short=false,partial=false,collision=false}={})=>{
+SEED = '''async ({rename=false,short=false,partial=false,collision=false,customHighlights=false}={})=>{
  const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('internetreceipt-private');q.onsuccess=()=>resolve(q.result);q.onerror=reject});
  const req=q=>new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.onerror=reject});
  const read=db.transaction('sealed').objectStore('sealed');
@@ -33,11 +33,12 @@ SEED = '''async ({rename=false,short=false,partial=false,collision=false}={})=>{
  for(let i=0;i<7;i++){
   const date=current.toISOString().slice(0,10),id=state.refs[date]??crypto.randomUUID();
   const names=['youtube.com','github.com','reddit.com','wikipedia.org','figma.com','spotify.com','a'.repeat(60)+'.com',rename?'renamed-secret.com':'hidden-secret.com'];
+  if(customHighlights)names.splice(0,3,'example.net','example.com','example.org');
   if(collision)names.push('b'.repeat(30)+'x'+'c'.repeat(29)+'.com','b'.repeat(30)+'y'+'c'.repeat(29)+'.com');
   const sites={};for(const [j,name] of names.slice(0,short?3:names.length).entries())sites[name]={ms:j===0?3600000:360000-j*1000,visits:j===0?3:1};
   const buckets=Array(96).fill(0);let remaining=Object.values(sites).reduce((n,s)=>n+s.ms,0);
   for(let j=48;remaining>0;j++){buckets[j]=Math.min(900000,remaining);remaining-=buckets[j];}
-  const day={date,version:state.version,sites,buckets,coverage:Array(96).fill(true),opens:12345678,closes:1234567,audio:0,longest:1800000,partial:partial&&i===0,cutoff:current.getTime()+43200000};
+  const day={date,version:state.version,sites,buckets,coverage:Array(96).fill(!(partial&&i===0)),opens:12345678,closes:1234567,audio:0,longest:1800000,partial:partial&&i===0,cutoff:current.getTime()+43200000};
   state.refs[date]=id;entries.push([id,await seal('day:'+id,day)]);current.setUTCDate(current.getUTCDate()+1);
  }
  state.generation++;entries.push(['control',await seal('control',state)],['meta',{schema:1,revision:meta.revision+1}]);
@@ -108,6 +109,9 @@ with TemporaryDirectory(prefix='internetreceipt-sharing-') as temp, sync_playwri
             return base64.b64decode(page.evaluate("window.bytes(window.testBlobs.get(document.querySelector('.print-preview').src))"))
         def save(name,size,expected):
             data=pixels();png_check(data,size)
+            text=printable()
+            assert not any(warning in text for warning in ['Totals include hidden sites','Some time may be missing','All recorded sites shown'])
+            assert ('Your internet, itemized.' in text)==(expected!='internetreceipt-personality.png')
             with page.expect_download() as event:
                 page.get_by_role('button',name=re.compile(r'^Save .*PNG')).click()
             download=event.value
@@ -204,12 +208,28 @@ with TemporaryDirectory(prefix='internetreceipt-sharing-') as temp, sync_playwri
         radio('Website names','Choose websites');page.locator('.site-options input').first.check();wait_preview();assert pixels()==before
         open_date();go_editor('personality');radio('Style','Terminal');radio('Size','Square')
         assert pixels()==(review/'personality-Terminal-Square.png').read_bytes()
+        # Highlights proposes the actual top three recorded domains, even outside the joke catalogue.
+        page.evaluate(SEED,{'customHighlights':True});open_date();go_editor();radio('Website names','Highlights')
+        names=['example.net','example.com','example.org']
+        assert page.locator('.name-options ul li').all_text_contents()==names
+        assert all(name not in printable() for name in names)
+        page.get_by_role('button',name='Include these 3 sites').click();wait_preview()
+        assert all(name in printable() for name in names)
+        assert page.get_by_role('checkbox',name=re.compile('Include this site joke')).count()==0
+        save('actual-top-three-highlights',RATIOS['Portrait'],f'internetreceipt-{date}-day.png')
+        page.screenshot(path=str(review/'actual-highlights-editor.png'),full_page=True)
+        page.get_by_role('button',name='Hide all').click();wait_preview();assert all(name not in printable() for name in names)
+        page.evaluate("chrome.runtime.sendMessage({kind:'exclude',key:'example.net'})")
+        page.get_by_role('heading',name='Preview expired').wait_for();page.get_by_role('button',name='Refresh preview').click();wait_preview();radio('Website names','Highlights')
+        assert page.locator('.name-options ul li').all_text_contents()==['example.com','example.org','wikipedia.org']
+        page.evaluate("chrome.runtime.sendMessage({kind:'include',key:'example.net'})")
+        print('Actual top three outside the reviewed joke catalogue, explicit approval and exclusion passed',flush=True)
         # All names approved, then one hidden. Global voice Off suppresses both optional controls.
         page.evaluate(SEED,{'short':True});open_date();go_editor();radio('Website names','Choose websites')
         boxes=page.locator('.site-options input');assert boxes.count()==3
         for index in range(3): boxes.nth(index).check()
-        wait_preview();assert 'All recorded sites shown' in printable() and 'Other sites' not in printable()
-        boxes.nth(2).uncheck();wait_preview();assert 'Totals include hidden sites' in printable() and 'Other sites' in printable()
+        wait_preview();assert 'Other sites' not in printable() and 'All recorded sites shown' in page.locator('.disclosure').inner_text()
+        boxes.nth(2).uncheck();wait_preview();assert 'Other sites' in printable() and 'Totals include hidden sites' in page.locator('.delivery-actions').inner_text()
         page.evaluate("chrome.runtime.sendMessage({kind:'preferences',theme:'system',voice:'off',siteHumor:true})")
         page.get_by_role('heading',name='Preview expired').wait_for();page.get_by_role('button',name='Refresh preview').click();wait_preview()
         radio('Website names','Choose websites');page.locator('.site-options input').first.check();wait_preview()
@@ -220,9 +240,19 @@ with TemporaryDirectory(prefix='internetreceipt-sharing-') as temp, sync_playwri
         page.get_by_text('Local fonts could not be loaded.',exact=True).wait_for()
         assert page.locator('.print-preview').count()==0 and page.get_by_role('button',name=re.compile('^Save .*PNG')).is_disabled()
         page.evaluate('()=>{document.fonts.load=window.originalLoad;}');page.get_by_role('button',name='Retry',exact=True).click();wait_preview()
-        # Historical partial date suppresses the character and prints the missing-time marker.
-        page.evaluate(SEED,{'partial':True,'collision':True});open_date();go_editor();assert 'Some time may be missing' in printable()
-        assert page.get_by_role('group',name='Print content').get_by_role('radio',name='Personality only').is_disabled()
+        # A partial date has an identical public receipt at fixed stats and a private editor warning.
+        page.evaluate(SEED,{'collision':True});open_date();go_editor();complete_pixels=pixels()
+        page.evaluate(SEED,{'partial':True,'collision':True});open_date();go_editor();assert pixels()==complete_pixels
+        assert 'Some time may be missing' in page.locator('.delivery-actions').inner_text() and 'Some time may be missing' not in printable()
+        assert 'The Tab Collector' in printable()
+        radio('Print content','Personality only');assert 'The Tab Collector' in printable() and 'Some time may be missing' not in printable()
+        save('partial-personality-original-portrait',RATIOS['Portrait'],'internetreceipt-personality.png')
+        radio('Print content','Receipt');assert 'Some time may be missing' in page.locator('.delivery-actions').inner_text() and 'The Tab Collector' in printable()
+        radio('Size','Square');radio('Website names','Choose websites')
+        for index in range(4): page.locator('.site-options input').nth(index).check()
+        wait_preview();assert 'The Tab Collector' in printable() and 'Some time may be missing' not in printable() and 'Your internet, itemized.' in printable()
+        save('partial-receipt-original-square',RATIOS['Square'],f'internetreceipt-{date}-day.png')
+        radio('Website names','Numbers only');radio('Size','Portrait')
         radio('Website names','Choose websites')
         page.locator('.site-options input').nth(8).check();page.locator('.site-options input').nth(9).check()
         page.get_by_text('Two website names look the same. Hide one and try again.',exact=True).wait_for()

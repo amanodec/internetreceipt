@@ -89,12 +89,27 @@ it('migrates encrypted schema one in place and preserves paused history',async()
   snapshot.state.status='paused';snapshot.state.consent=1;
   const day=newDay('2026-12-17',1);day.sites['example.com']={ms:1000,visits:1};day.buckets[0]=1000;day.longest=1000;
   await repo.commit(snapshot,{[day.date]:day},[]);
-  const {retention,archiveStart,summaryRefs,theme,voice,siteHumor,...prior}=snapshot.state;
+  const {retention,archiveStart,summaryRefs,theme,voice,siteHumor,reminder,...prior}=snapshot.state;
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...prior,schema:1})));
   await rawEdit(name,store=>store.put({iv,bytes},'control'));
   const migrated=await repo.read();
-  expect(migrated.state).toMatchObject({schema:2,status:'paused',retention:90,archiveStart:null,summaryRefs:{},voice:'off',siteHumor:false});
+  expect(migrated.state).toMatchObject({schema:3,status:'paused',retention:90,archiveStart:null,summaryRefs:{},voice:'off',siteHumor:false});
+  expect((await repo.days(migrated,[day.date]))[day.date]).toEqual(day);
+  expect((await repo.read()).revision).toBe(migrated.revision);
+});
+
+it('migrates an encrypted schema two control with the reminder disabled and preserves activity',async()=>{
+  const name=crypto.randomUUID(),repo=new Repository(name),snapshot=await repo.read();
+  snapshot.state.status='paused';snapshot.state.consent=1;snapshot.state.generation=17;
+  const day=newDay('2026-12-17',1);day.sites['example.com']={ms:1000,visits:1};day.buckets[0]=1000;
+  await repo.commit(snapshot,{[day.date]:day},[]);
+  const {reminder,...prior}=snapshot.state;
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...prior,schema:2})));
+  await rawEdit(name,store=>store.put({iv,bytes},'control'));
+  const migrated=await repo.read();
+  expect(migrated.state).toMatchObject({schema:3,status:'paused',generation:17,reminder:{enabled:false,minute:1320,lastDate:null}});
   expect((await repo.days(migrated,[day.date]))[day.date]).toEqual(day);
   expect((await repo.read()).revision).toBe(migrated.revision);
 });

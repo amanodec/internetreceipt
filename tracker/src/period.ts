@@ -58,20 +58,18 @@ export function dayComparison(day:Day|undefined,prior:Day|undefined,cutoff:numbe
   return matched?`${difference(matched.delta)} vs yesterday · ${clock(matched.from)}–${clock(matched.to)}`:null;
 }
 function personalityEligibility(p:Period):string|null{
-  if(!p.activeDates)return 'No browsing time is recorded for this period.';
+  if(!p.activeDates)return 'Your browsing personality will take shape as you browse.';
   const missing:string[]=[];
-  if(p.total<1800000)missing.push(`30 min (${duration(p.total)} recorded)`);
-  if(p.sites.length<3)missing.push(`3 sites (${p.sites.length} recorded)`);
-  if(p.visits<5)missing.push(`5 site visits (${p.visits} recorded)`);
-  if(p.kind==='week'&&p.activeDates<3)missing.push(`3 active dates (${p.activeDates} recorded)`);
-  if(missing.length)return `Personality eligibility requires ${missing.join(', ')}.`;
-  if(!p.ongoing&&p.partial)return 'This past period has incomplete coverage, so a personality cannot be assigned reliably.';
-  if(p.ongoing&&!p.days.some(d=>d.coverage.some(Boolean)))return 'There is no complete 15-minute observation window for this period yet.';
-  if(p.ongoing&&p.kind==='week'&&p.days.slice(0,-1).some(d=>d.partial||!d.coverage.every(Boolean)))return 'Some earlier dates this week have incomplete coverage.';
-  return null;
+  if(p.total<1800000)missing.push('30 min of browsing');
+  if(p.sites.length<3)missing.push('3 websites');
+  if(p.visits<5)missing.push('5 site visits');
+  if(p.kind==='week'&&p.activeDates<3)missing.push('3 browsing days');
+  // Personality is a playful interpretation of accepted activity. Coverage remains
+  // a separate quality requirement for comparisons, not for character eligibility.
+  return missing.length?`Your personality takes shape with ${new Intl.ListFormat('en',{type:'conjunction'}).format(missing)}.`:null;
 }
 export function personalityUnavailable(p:Period):string{
-  return personalityEligibility(p)??'This period meets the minimum requirements, and none of the eight personality patterns matches its recorded activity.';
+  return personalityEligibility(p)??'Your browsing style is still taking shape.';
 }
 export function personality(p:Period):{id:CharacterId;evidence:string}|null{
   const n=p.sites.length,v=p.visits,hours=p.total/3600000;
@@ -95,7 +93,7 @@ const catalogue:Record<string,string>={
   'stackoverflow.com':'Stack Overflow','apple.com':'Apple','mozilla.org':'Mozilla','archive.org':'Internet Archive',
   'canva.com':'Canva','adobe.com':'Adobe','npmjs.com':'npm','duolingo.com':'Duolingo',
 };
-export const reviewedSite = (key:string) => Object.hasOwn(catalogue,key);
+const reviewedSite = (key:string) => Object.hasOwn(catalogue,key);
 export type ObservationCopy={text:string;key?:string;fact:'site'|'tabs'|'count'};
 export function siteObservation(p:Period,voice:Voice,siteHumor:boolean,excluded:string[],approved?:readonly string[]):ObservationCopy|null{
   if(!siteHumor||voice!=='funny'||p.total<300000)return null;

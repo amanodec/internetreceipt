@@ -22,9 +22,10 @@ export type Day = {
 export type Retention = 7|30|90|365;
 export type Voice = 'funny'|'wholesome'|'minimal'|'off';
 export type Theme = 'system'|'light'|'dark';
-export type Preferences = {retention:Retention; archiveStart:string|null; theme:Theme; voice:Voice; siteHumor:boolean};
+export type ReminderSettings = {enabled:boolean; minute:number; lastDate:string|null};
+export type Preferences = {retention:Retention; archiveStart:string|null; theme:Theme; voice:Voice; siteHumor:boolean; reminder:ReminderSettings};
 export type State = Preferences & {
-  schema:2; rules:string; consent:0 | 1; status:'off' | 'on' | 'paused';
+  schema:3; rules:string; consent:0 | 1; status:'off' | 'on' | 'paused';
   zone:string; idle:number; audio:boolean; exclusions:string[];
   version:number; generation:number; nonce:string; watermark:number;
   cursor:Cursor | null; recent:{key:string;at:number}[];
@@ -35,7 +36,7 @@ export type Observation = {
   at:number; end:number; candidate:Candidate | null; idle:Idle; hint:Hint; nonce:string;
 };
 export function initial(zone='UTC'):State {
-  return {schema:2,retention:90,archiveStart:null,theme:'system',voice:'funny',siteHumor:true,summaryRefs:{},rules:RULES,consent:0,status:'off',zone,idle:180,audio:true,
+  return {schema:3,reminder:{enabled:false,minute:1320,lastDate:null},retention:90,archiveStart:null,theme:'system',voice:'funny',siteHumor:true,summaryRefs:{},rules:RULES,consent:0,status:'off',zone,idle:180,audio:true,
     exclusions:[],version:1,generation:0,nonce:'',watermark:0,cursor:null,recent:[],refs:{}};
 }
 export function newDay(date:string,version:number):Day {
@@ -63,6 +64,16 @@ export function addDates(date:string,delta:number) {
   const utc=new Date(date+'T00:00:00Z');
   utc.setUTCDate(utc.getUTCDate()+delta);
   return utc.toISOString().slice(0,10);
+}
+// Resolve a local clock minute to the first matching instant; skip nonexistent DST minutes.
+export function localMinuteEpoch(date:string,minute:number,zone:string):number|null {
+  const wall=Date.parse(date+'T00:00:00Z')+minute*60000;
+  const offsets=new Set([-36,0,36].map(hours=>civil(wall+hours*3600000,zone).offset));
+  const matches=[...offsets].map(offset=>wall-offset).filter(epoch=>{
+    const local=civil(epoch,zone);
+    return local.date===date&&local.quarter*15+Math.floor(local.msInQuarter/60000)===minute;
+  });
+  return matches.length?Math.min(...matches):null;
 }
 export function split(start:number,end:number,zone:string){
   const slices:{date:string;quarter:number;ms:number;start:number;end:number;completeEnd:boolean}[]=[];

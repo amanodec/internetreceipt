@@ -18,9 +18,11 @@ function record(value:unknown): value is Record<string,unknown>{
 function keys(value:Record<string,unknown>,expected:string){
   return Object.keys(value).sort().join(' ')===expected.split(' ').sort().join(' ');
 }
+const schema2Keys='schema rules consent status zone idle audio exclusions version generation nonce watermark cursor recent refs retention archiveStart summaryRefs theme voice siteHumor';
 function validState(s:unknown):s is State{
-  if(!record(s)||!keys(s,'schema rules consent status zone idle audio exclusions version generation nonce watermark cursor recent refs retention archiveStart summaryRefs theme voice siteHumor'))return false;
-  if(s.schema!==2||![7,30,90,365].includes(s.retention as number)||
+  if(!record(s)||!keys(s,schema2Keys+' reminder'))return false;
+  if(!record(s.reminder)||!keys(s.reminder,'enabled minute lastDate')||typeof s.reminder.enabled!=='boolean'||!integer(s.reminder.minute)||s.reminder.minute>=1440||!(s.reminder.lastDate===null||date(s.reminder.lastDate)))return false;
+  if(s.schema!==3||![7,30,90,365].includes(s.retention as number)||
     !(s.archiveStart===null||date(s.archiveStart))||!record(s.summaryRefs)||Object.keys(s.summaryRefs).length>400||
     !Object.entries(s.summaryRefs).every(([d,id])=>date(d)&&typeof s.archiveStart==='string'&&d>=s.archiveStart&&uuid(id))||
     !['system','light','dark'].includes(s.theme as string)||!['funny','wholesome','minimal','off'].includes(s.voice as string)||typeof s.siteHumor!=='boolean'||s.rules!==RULES||![0,1].includes(s.consent as number)||
@@ -107,7 +109,9 @@ export class Repository {
     if(!meta||meta.schema!==1||!integer(meta.revision)||!key||key.extractable||key.algorithm.name!=='AES-GCM'||!control)throw Error('Storage integrity failure');
     let state=await unseal(key,'control',control);
     const legacy=record(state)&&state.schema===1&&keys(state,'schema rules consent status zone idle audio exclusions version generation nonce watermark cursor recent refs');
-    if(legacy)state={...initial(),...state as object,schema:2,voice:'off',siteHumor:false};
+    const beforeReminder=record(state)&&state.schema===2&&keys(state,schema2Keys);
+    if(legacy)state={...initial(),...state as object,schema:3,voice:'off',siteHumor:false};
+    else if(beforeReminder)state={...state as object,schema:3,reminder:initial().reminder};
     if(!validState(state))throw Error('Unsupported or invalid control');
     const snapshot={revision:meta.revision,key,state};
     if(legacy){
@@ -115,7 +119,7 @@ export class Repository {
       for(const day of Object.values(days))day.partial=true;
       state.cursor=null;state.recent=[];state.generation++;
       await this.commit(snapshot,days,[]);
-    }
+    }else if(beforeReminder)await this.commit(snapshot,{},[]);
     return snapshot;
   }
   async days(snapshot:Snapshot,dates:string[]):Promise<Days>{

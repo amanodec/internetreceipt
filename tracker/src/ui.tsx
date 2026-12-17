@@ -6,6 +6,7 @@ import { exclusionKey } from './site';
 import { SelectControl } from './select-control';
 import { duration } from './print';
 import { ShareEditor } from './share';
+import { ReminderSettings } from './reminder-settings';
 import type { PublicPrint, Selection } from './projection';
 import { SiteIcon } from './site-icon';
 import { characters } from './characters';
@@ -23,6 +24,8 @@ const failure=(error:string)=>error==='stop-failed'?
   'Could not confirm that tracking stopped. Disable InternetReceipt in Brave’s extensions page, or retry Erase everything and stop.':
   error==='clock'?'The system clock moved backwards. Correct it and retry.':
   error==='stale'?'This preview expired. Create a fresh preview.':
+  error==='reminder-permission'?'Allow notifications in your browser and system settings to enable the reminder.':
+  error==='reminder-failed'?'The reminder setting could not be updated. Try again.':
   error==='invalid'?'That change could not be applied. Check the input and retry.':
   'Tracking interrupted. Your data is unavailable. Retry, or erase everything and stop.';
 const dateText=(date:string)=>new Intl.DateTimeFormat('en',{dateStyle:'long',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z'));
@@ -186,6 +189,23 @@ export function App({popup}:{popup:boolean}){
     }else{setReport(null);setError(failure(response.error));}
     mutating.current=false;setBusy(false);
   }
+  async function changeReminder(enabled:boolean,minute:number,requestPermission:boolean){
+    if(mutating.current)return;
+    mutating.current=true;readToken.current++;setBusy(true);setNotice('');setError('');
+    try{
+      if(requestPermission&&!await chrome.permissions.request({permissions:['notifications']})){
+        setNotice('Notification permission was declined. The reminder is off.');return;
+      }
+      const response=await send({kind:'reminder',enabled,minute});
+      if(response.ok&&response.report){accept(response.report);setNotice(enabled?'Receipt reminder settings saved.':'Receipt reminder is off.');}
+      else{
+        if(requestPermission)await chrome.permissions.remove({permissions:['notifications']}).catch(()=>{});
+        setNotice(failure(response.ok?'reminder-failed':response.error));
+        await load(selected,kind);
+      }
+    }catch{setNotice('Notification permission could not be requested. The reminder is off.');}
+    finally{mutating.current=false;setBusy(false);}
+  }
   async function open(page?:'settings'|'overview'|'receipt'|'weekly'){
     const response=await send(page?{kind:'open',page}:{kind:'open'});if(!response.ok)setError(failure(response.error));
   }
@@ -237,6 +257,7 @@ export function App({popup}:{popup:boolean}){
       <section><h2>Appearance</h2><p className="quiet small">Website icons use the browser’s local cache. Unavailable icons use monograms.</p><label className="setting-row">Theme<SelectControl value={report.theme} disabled={busy} onChange={e=>void act({kind:'preferences',theme:e.target.value as Theme,voice:report.voice,siteHumor:report.siteHumor})}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></SelectControl></label></section>
       <section><h2>Voice</h2><label className="setting-row">Observations<SelectControl value={report.voice} disabled={busy} onChange={e=>void act({kind:'preferences',theme:report.theme,voice:e.target.value as Voice,siteHumor:report.siteHumor})}><option value="funny">Funny</option><option value="wholesome">Wholesome</option><option value="minimal">Minimal</option><option value="off">Off</option></SelectControl></label><label className="choice setting-row"><input type="checkbox" checked={report.siteHumor} disabled={busy} onChange={e=>void act({kind:'preferences',theme:report.theme,voice:report.voice,siteHumor:e.target.checked})}/>Site-specific humor</label><p className="quiet small">Uses only reviewed exact site names and your locally recorded time.</p></section>
       <section className="stack"><h2>Excluded websites</h2><p>Exclusions stop future time and visits for the whole grouped site. Earlier records remain. Pooled tab counts still include excluded sites, blank tabs and background tabs.</p><ExclusionInput add={key=>exclude(key)} disabled={busy}/>{report.exclusions.map(key=><div className="exclusion" key={key}><bdi>{key}</bdi><button className="text-button" disabled={busy} onClick={()=>void act({kind:'include',key})}>Remove</button></div>)}</section>
+      <ReminderSettings enabled={report.reminderEnabled} minute={report.reminderMinute} available={report.reminderAvailable} paused={report.status==='paused'} zone={report.zone} busy={busy} change={(enabled,minute,requestPermission)=>void changeReminder(enabled,minute,requestPermission)}/>
       <section className="stack"><h2>History and privacy</h2><label className="setting-row">Detailed history<RetentionSelect value={report.retention} change={changeRetention} disabled={busy}/></label><p>Reporting dates including today. Cleanup may wait until Brave is open.</p><label className="choice setting-row"><input type="checkbox" checked={!!report.archiveStart} disabled={busy} onChange={e=>changeArchive(e.target.checked)}/>Keep my year in numbers</label><p>{report.archiveStart?`Starts ${dateText(report.archiveStart)}. ${report.archiveDates.length} archived dates.`:'Off. Begins on the next reporting date if enabled.'} Up to 400 dates of daily figures without website names. These can reveal routines.</p>
       {deletable.length>0&&<><label className="label delete-picker">Delete a date<SelectControl value={deleteSelected} onChange={e=>setDeleteDate(e.target.value)}>{deletable.map(d=><option key={d} value={d}>{dateText(d)}{report.dates.includes(d)?'':' · numbers archive'}</option>)}</SelectControl></label><Button danger disabled={busy} onClick={()=>eraseDate(deleteSelected)}>Delete date</Button></>}<p>Encrypted records and their non-extractable key stay in this profile. Anyone with access to the unlocked profile can view the private receipt. Clearing browser history is separate. Saved and shared images remain outside extension control.</p><Button danger disabled={busy} onClick={reset}>Erase everything and stop</Button></section></section>}
     {report&&status!=='off'&&period&&['overview','receipt'].includes(view)&&<section className={view==='overview'?'overview':'private-view'}><div className="page-heading"><h1>{view==='overview'?'Overview':'Private receipt'}</h1><PeriodNav period={period} today={report.today} first={first} change={changePeriod}/><p className="quiet">{period.coverage} · {report.zone}{period.days.some(d=>d.cutoff>0)&&<> · Updated {time(Math.max(...period.days.map(d=>d.cutoff)),report.zone)}</>}</p></div>{view==='overview'?<Overview key={`${period.kind}-${period.date}`} period={period} copy={copy} receipt={()=>navigate('receipt')} wrapped={wrapped} inspect={d=>{if(d>=first&&d<=report.today)changePeriod('day',d);}} exclude={exclude} exclusions={report.exclusions} sharePersonality={()=>makePreview('personality')} recapReady={report.recapReady} today={report.today} first={first} cutoff={report.cutoff}/>:<div className="private-layout"><Paper period={period} copy={copy}/><aside className="private-actions"><span className="sample-stamp">Private</span><h2>Keep a little piece of your internet.</h2><p>Website names start hidden. Choose exactly what appears in the image.</p>{!earned&&<p className="quiet small">{personalityUnavailable(period)}</p>}<Action disabled={busy||!period.total} onClick={()=>makePreview()}>Make a shareable receipt</Action>{earned&&<Action secondary disabled={busy} onClick={()=>makePreview('personality')}>Share personality</Action>}{kind==='day'&&period.recordedDates>0&&<Button danger disabled={busy} onClick={()=>eraseDate(period.date)}>Delete this date</Button>}<p className="quiet small">Review the actual image before saving or sharing.</p></aside></div>}</section>}

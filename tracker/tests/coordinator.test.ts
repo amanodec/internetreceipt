@@ -226,7 +226,7 @@ it('exports only an earned character ID when requested, with no site details or 
   expect(illustrated.ok&&illustrated.numbers?.character).toBe('collector');
   expect(JSON.stringify(illustrated)).not.toMatch(/example|evidence/);
   day.partial=true;day.coverage.fill(false);await repo.commit(snap,{[day.date]:day},[]);
-  const unearned=await c.command({...base,includeCharacter:true});expect(unearned.ok&&unearned.numbers?.character).toBeUndefined();
+  const partial=await c.command({...base,includeCharacter:true});expect(partial.ok&&partial.numbers?.character).toBe('collector');
 });
 
 it('rejects export authorization when a deletion is queued during its report read',async()=>{

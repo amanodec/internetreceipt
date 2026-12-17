@@ -1,6 +1,6 @@
 import type { CharacterId } from './characters';
 import type { Voice } from './core';
-import { observation, personality, reviewedSite, siteObservation, type Period } from './period';
+import { observation, personality, siteObservation, type Period } from './period';
 
 export type PrintStyle = 'original' | 'midnight' | 'terminal';
 export type Ratio = 'story' | 'portrait' | 'square';
@@ -13,13 +13,13 @@ export type Selection = {
 };
 export const emptySelection = (): Selection => ({mode:'receipt',names:[],joke:null,observation:false,character:true});
 export const maxNames = (ratio:Ratio) => ratio==='square'?4:7;
-export const highlights = (period:Period,excluded:readonly string[]=[]) => period.sites.filter(site=>reviewedSite(site.key)&&!excluded.includes(site.key)).slice(0,3);
+export const highlights = (period:Period,excluded:readonly string[]=[]) => period.sites.filter(site=>!excluded.includes(site.key)).slice(0,3);
 export function selectSite(selection:Selection,key:string,selected:boolean):Selection {
   return {...selection,names:selected?[...new Set([...selection.names,key])]:selection.names.filter(name=>name!==key),
     joke:!selected&&selection.joke===key?null:selection.joke};
 }
 export type PublicReceipt = {
-  mode:'receipt'; period:Period['kind']; date:string; printDate:string; partial:boolean;
+  mode:'receipt'; period:Period['kind']; date:string; printDate:string;
   total:number; opens:number; closes:number; siteCount:number; visits:number; longest:number;
   rows:{key:string;ms:number}[]; hiddenMs:number; character?:CharacterId; observation?:string; joke?:string;
 };
@@ -40,7 +40,7 @@ export function project(period:Period,selection:Selection,ratio:Ratio,voice:Voic
   return {
     mode:'receipt',period:period.kind,date:period.date,
     printDate:(period.kind==='week'?`${period.date} – ${period.end}`:period.date)+(period.ongoing?' · so far':''),
-    partial:period.partial,total:period.total,opens:period.opens,closes:period.closes,siteCount:period.sites.length,
+    total:period.total,opens:period.opens,closes:period.closes,siteCount:period.sites.length,
     visits:period.visits,longest:period.longest,rows,hiddenMs:period.total-rows.reduce((sum,row)=>sum+row.ms,0),
     ...(selection.character&&earned?{character:earned}:{}),
     ...(generic?{observation:generic.text}:{}),...(joke?{joke:joke.text}:{}),

@@ -132,7 +132,7 @@ export async function renderPrint(model:PublicPrint,style:PrintStyle,ratio:Ratio
       ruleAt(y-22);y+=6;
     }
     // Reserve the footer and a minimum illustration block before fitting optional copy.
-    const footerRule=bottom-(model.partial?92:51);
+    const footerRule=bottom-51;
     const supporting:string[]=[];
     for(const {line,label} of [{line:model.observation,label:'The playful observation'},{line:model.joke,label:'The selected site joke'}])if(line){
       const wrapped=wrap(line,32,936);
@@ -159,8 +159,7 @@ export async function renderPrint(model:PublicPrint,style:PrintStyle,ratio:Ratio
     }
     supporting.forEach((line,i)=>center(line,copyStart+i*42,32));
     ruleAt(footerRule);
-    center(model.hiddenMs?'Totals include hidden sites':'All recorded sites shown',footerRule+41,30,500);
-    if(model.partial)center('Some time may be missing',bottom-8,30);
+    center('Your internet, itemized.',footerRule+41,30,500);
   }
   const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('PNG encoding failed.')),'image/png'));
   return {blob,text:equivalent,notices};
