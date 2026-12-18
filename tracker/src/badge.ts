@@ -1,0 +1,114 @@
+import { civilBounds, dateAt, MAX_GAP, verifiedInterval, type Candidate, type Cursor } from './core';
+import type { BrowserPort, Sample } from './browser';
+
+export type BadgeFrame={cursor:Cursor&{candidate:Candidate};zone:string;idle:number;used:number};
+type BadgeView={tab:number;text:string};
+export interface BadgeDisplay {paint(view:BadgeView|null):Promise<void>}
+
+const unit=(ms:number)=>ms<60000?1000:ms<3600000?60000:3600000;
+export function badgeText(ms:number){
+  const step=unit(ms);
+  return Math.floor(ms/step)+(step===1000?'s':step===60000?'m':'h');
+}
+
+export function badgeEstimate(frame:BadgeFrame,sample:Sample,at:number,end:number){
+  const {cursor,zone,used}=frame;
+  if(!sample.candidate||sample.idle==='locked'||end<at||dateAt(at,zone)!==cursor.date||dateAt(end,zone)!==cursor.date||
+    !verifiedInterval(cursor,sample.candidate,{at,end,idle:sample.idle,hint:{kind:'refresh'}}))return null;
+  return used+(cursor.mode==='none'?0:at-cursor.end);
+}
+
+// A display-only preview. Never commits a slice, changes a cursor, or wakes a site rule.
+// The normal checkpoint refreshes this after a suspended MV3 worker wakes again.
+export class ToolbarBadge {
+  private epoch=0;
+  private timer:ReturnType<typeof setTimeout>|undefined;
+  private tail:Promise<void>=Promise.resolve();
+  private last:BadgeView|null|undefined;
+  private frame:BadgeFrame|null=null;
+  private boundary:{date:string;zone:string;next:number}|undefined;
+  constructor(private browser:Pick<BrowserPort,'now'|'permit'|'sample'>,private display:BadgeDisplay,private refresh:()=>void=()=>{}){}
+  get tab(){return this.frame?.cursor.candidate.tab;}
+  clear(){return this.update(null);}
+  update(frame:BadgeFrame|null){
+    const epoch=++this.epoch;
+    clearTimeout(this.timer);this.timer=undefined;
+    const now=this.browser.now();
+    if(frame&&(now<frame.cursor.end||now-frame.cursor.end>MAX_GAP||dateAt(now,frame.zone)!==frame.cursor.date))frame=null;
+    this.frame=frame;
+    if(!frame)return this.paint(null,epoch);
+    const tab=frame.cursor.candidate.tab;
+    const result=this.paint({tab,text:badgeText(frame.used)},epoch);
+    if(frame.cursor.mode!=='none'){
+      if(this.boundary?.date!==frame.cursor.date||this.boundary.zone!==frame.zone){
+        this.boundary={date:frame.cursor.date,zone:frame.zone,next:civilBounds(frame.cursor.date,frame.zone).next};
+      }
+      this.schedule(frame,frame.used,frame.cursor.end,this.boundary.next,epoch);
+    }
+    return result;
+  }
+  private paint(view:BadgeView|null,epoch:number){
+    this.tail=this.tail.then(async()=>{
+      if(view&&epoch!==this.epoch)return;
+      if(this.last!==undefined&&(view===null?this.last===null:this.last?.tab===view.tab&&this.last.text===view.text))return;
+      try{await this.display.paint(view);this.last=view;}
+      catch{this.last=undefined;}
+    });
+    return this.tail;
+  }
+  private schedule(frame:BadgeFrame,ms:number,at:number,midnight:number,epoch:number){
+    const next=at+unit(ms)-ms%unit(ms);
+    const when=Math.min(next,midnight,frame.cursor.end+MAX_GAP+1);
+    this.timer=setTimeout(()=>{void this.tick(frame,midnight,epoch);},Math.max(1,when-this.browser.now()));
+  }
+  private async tick(frame:BadgeFrame,midnight:number,epoch:number){
+    if(epoch!==this.epoch)return;
+    this.timer=undefined;
+    const at=this.browser.now();
+    if(at>=midnight){void this.clear();this.refresh();return;}
+    if(at-frame.cursor.end>MAX_GAP||at<frame.cursor.end){void this.clear();this.refresh();return;}
+    try{
+      if(!await this.browser.permit()){if(epoch===this.epoch)await this.clear();return;}
+      if(epoch!==this.epoch)return;
+      const sample=await this.browser.sample(frame.idle),end=this.browser.now();
+      const ms=badgeEstimate(frame,sample,at,end);
+      if(epoch!==this.epoch)return;
+      if(ms===null){void this.clear();if(sample.idle!=='locked')this.refresh();return;}
+      await this.paint({tab:frame.cursor.candidate.tab,text:badgeText(ms)},epoch);
+      if(epoch===this.epoch)this.schedule(frame,ms,at,midnight,epoch);
+    }catch{if(epoch===this.epoch){void this.clear();this.refresh();}}
+  }
+}
+
+// A single session-only tab identifier lets a restarted worker clear its prior badge.
+// No website name or duration is stored in session storage.
+export class ChromeBadge implements BadgeDisplay {
+  private tab:number|null|undefined;
+  async paint(view:BadgeView|null){
+    if(this.tab===undefined){
+      const {badgeTab}=await chrome.storage.session.get('badgeTab');
+      this.tab=typeof badgeTab==='number'&&Number.isInteger(badgeTab)&&badgeTab>=0?badgeTab:null;
+    }
+    if(this.tab!==null&&this.tab!==undefined&&this.tab!==view?.tab){
+      const tabId=this.tab;
+      try{
+        await chrome.action.setBadgeText({tabId,text:''});
+        await chrome.action.setTitle({tabId,title:'InternetReceipt'});
+      }catch(error){
+        // A closed tab automatically loses tab-specific action state. Keep the
+        // recovery binding if a live tab could not be cleared.
+        if(await chrome.tabs.get(tabId).then(()=>true,()=>false))throw error;
+      }
+      await chrome.storage.session.remove('badgeTab');this.tab=null;
+    }
+    if(!view)return;
+    const tabId=view.tab;
+    if(this.tab!==tabId){
+      await chrome.storage.session.set({badgeTab:tabId});this.tab=tabId;
+      await chrome.action.setBadgeBackgroundColor({tabId,color:'#DDF568'});
+      await chrome.action.setBadgeTextColor({tabId,color:'#171717'});
+    }
+    await chrome.action.setBadgeText({tabId,text:view.text});
+    await chrome.action.setTitle({tabId,title:`InternetReceipt · ${view.text} estimated time on this website today`});
+  }
+}

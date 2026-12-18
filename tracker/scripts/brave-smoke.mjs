@@ -57,6 +57,9 @@ try{
   for(let i=0;i<20;i++){await wait(150);start=await send({kind:'read'});if(start?.report?.status==='on')break;}
   if(start?.report?.status!=='on')throw Error('Start failed');
   console.log('activated',start.report.status);
+  if(!start.report.badge)throw Error('New tracking consent should enable the badge');
+  // The baseline smoke trace isolates the existing recorder with the optional display disabled.
+  if(!(await send({kind:'badgePreference',enabled:false})).ok)throw Error('Could not disable badge for the baseline trace');
   const {targetId}=await cdp('Target.createTarget',{url:'http://example.com:'+port+'/CANARY_PATH?secret=CANARY_QUERY'});
   await cdp('Target.activateTarget',{targetId});await wait(2200);
   const readSite=async(host,id)=>{
@@ -206,15 +209,8 @@ try{
   if(!recapPopup)throw Error('Recap popup target unavailable');
   const recapPopupSession=await attach(recapPopup.targetId);
   await wait(350);
-  const recapLink=await evalPage(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent==='Weekly Wrapped');if(b){b.click();return true}return false})()`,recapPopupSession);
-  if(!recapLink)throw Error('Eligible recap shortcut missing');
-  let recapTarget;
-  for(let i=0;i<20;i++){recapTarget=(await cdp('Target.getTargets')).targetInfos.find(t=>t.url===root+'options.html#weekly');if(recapTarget)break;await wait(150);}
-  if(!recapTarget)throw Error('Recap shortcut did not open');
-  const recapSession=await attach(recapTarget.targetId);
-  for(let i=0;i<20;i++){if((await evalPage('document.body.innerText',recapSession)).includes('01 / 04'))break;await wait(150);}
-  if(!(await evalPage('document.body.innerText',recapSession)).includes('01 / 04'))throw Error('Recap direct entry failed');
-  await cdp('Target.closeTarget',{targetId:recapTarget.targetId});
+  if(await evalPage('!!document.querySelector(".popup-links")',recapPopupSession))throw Error('Removed popup shortcuts reappeared');
+  await cdp('Target.closeTarget',{targetId:recapPopup.targetId});
   await cdp('Target.activateTarget',{targetId:opts.targetId});
   await click('Overview');await wait(200);await click('Last week’s recap is ready');await wait(400);
   for(let i=1;i<=4;i++){
@@ -230,8 +226,11 @@ try{
   if(weeklyImage.width!==1080||weeklyImage.height!==1350||weeklyImage.hasName)throw Error('Weekly safe preview missing');
   console.log('weekly recap scenes and Numbers only preview verified');
   await click('Settings');await wait(200);
-  const settingsCheck=await evalPage(`(()=>{const s=[...document.querySelectorAll('select')];return {retention:s.some(x=>[...x.options].map(o=>o.value).join(',')==='7,30,90,365'),theme:s.some(x=>x.value==='system'),voice:s.some(x=>x.value==='funny'),archive:[...document.querySelectorAll('label')].some(x=>x.textContent.includes('Keep my year in numbers')&&!x.querySelector('input').checked)}})()`);
-  if(!settingsCheck.retention||!settingsCheck.theme||!settingsCheck.voice||!settingsCheck.archive)throw Error('Settings choices missing');
+  await click('Appearance & voice');await wait(100);
+  const appearanceCheck=await evalPage(`(()=>{const s=[...document.querySelectorAll('select')];return s.some(x=>x.value==='system')&&s.some(x=>x.value==='funny')})()`);
+  await click('Data & privacy');await wait(100);
+  const settingsCheck=await evalPage(`(()=>{const s=[...document.querySelectorAll('select')];return {retention:s.some(x=>[...x.options].map(o=>o.value).join(',')==='7,30,90,365'),archive:[...document.querySelectorAll('label')].some(x=>x.textContent.includes('Keep my year in numbers')&&!x.querySelector('input').checked)}})()`);
+  if(!settingsCheck.retention||!appearanceCheck||!settingsCheck.archive)throw Error('Settings choices missing');
   await evalPage(`[...document.querySelectorAll('label')].find(l=>l.textContent.includes('Keep my year in numbers'))?.querySelector('input').click()`);await wait(350);
   const archived=await send({kind:'read'});
   if(!archived.report.archiveStart||archived.report.archiveDates.length)throw Error('Archive backfilled or failed to enable');

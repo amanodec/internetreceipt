@@ -120,6 +120,10 @@ with TemporaryDirectory(prefix='internetreceipt-sharing-') as temp, sync_playwri
             assert target.read_bytes()==data,'Download differs from preview'
             page.get_by_text('Download requested.',exact=True).wait_for()
             return data
+        page.get_by_role('button',name='Overview',exact=True).click()
+        assert not page.get_by_role('button',name='Guess first').count()
+        page.get_by_role('button',name='View receipt',exact=True).click()
+        page.get_by_role('heading',name='Private receipt').wait_for()
         go_editor()
         assert 'youtube.com' not in printable() and 'hidden-secret' not in printable()
         capability=page.evaluate("(()=>{const file=new File(['sample'],'fictional.png',{type:'image/png'});return {share:typeof navigator.share,canShare:typeof navigator.canShare,files:typeof navigator.canShare==='function'&&navigator.canShare({files:[file]})}})()")

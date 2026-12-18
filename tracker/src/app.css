@@ -271,5 +271,3 @@ html.popup-document {
 .popup .primary:hover { background: #d2eb58; box-shadow: inset 0 0 0 1px #171717; }
 .popup > .alert, .popup > p[role="status"] { margin-top: 10px; }
 .popup .contributors-block + .popup-counts { margin-top: 6px; }
-
-.popup .activity-detail { font-size: .75rem; line-height: 1.35; margin-top: 6px; }

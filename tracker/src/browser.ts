@@ -47,7 +47,7 @@ export class Chromium implements BrowserPort {
     }
   }
   invalidate(){void chrome.runtime.sendMessage({kind:'invalidate'}).catch(()=>{});}
-  async open(page?:'settings'|'overview'|'receipt'|'weekly'){
+  async open(page?:'settings'|'overview'|'receipt'|'weekly'|'guess'|'direct'){
     const tab=await chrome.tabs.create({url:chrome.runtime.getURL(page?'options.html#'+page:'options.html')});
     if(tab.id!==undefined)this.selfTabs.add(tab.id);
   }

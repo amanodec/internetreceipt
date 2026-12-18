@@ -1,8 +1,12 @@
-# InternetReceipt · Phase 4 private tracker
+# InternetReceipt · Private tracker 0.5.5
 
 Your internet, itemized.
 
 This separate MV3 extension records real activity after explicit opt-in. The fictional prototype is in [prototype/](../prototype/README.md). Phases 2, 3 and 4 were authorized on 17 December 2026. Brave on macOS is the first validation browser. The production personal experience reuses the visual prototype’s components and artwork with live private aggregates.
+
+## Current scope and future work
+
+Private build 0.5.5 implements the Priority 1 controls and Guess Your Receipt for controlled validation. At the owner’s request, the Internet Inflation surface and runtime history request were removed in this refinement. Its tested calculation remains in source. See the [repository map](../README.md), [feature contracts](../PRIORITY-1.md) and [exit gates](../ROADMAP.md#conversation-1--priority-1). Focus, fingerprint art and valuation remain Priority 2 proposals. Follow the [verification record](VERIFICATION.md) for actual checks and open gates.
 
 ## Build locally
 
@@ -15,7 +19,7 @@ npm test
 npm run build
 ```
 
-The unpacked build is `.output/chrome-mv3/`. Dependencies are locked in `package-lock.json`. The build uses WXT 0.21.5, TypeScript 5.9.3, React 19.2.8, tldts 7.6.9, Lucide React 1.33.0 and Vitest 4.1.0. It targets Chromium 120+, with compatibility beyond the tested browser still to be verified.
+The unpacked build is `.output/chrome-mv3/`. The locally inspected ZIP is `.output/internetreceipt-private-0.5.5.zip`. Dependencies are locked in `package-lock.json`. The build uses WXT 0.21.5, TypeScript 5.9.3, React 19.2.8, tldts 7.6.9, Lucide React 1.33.0 and Vitest 4.1.0. It targets Chromium 120+, with compatibility beyond the tested browser still to be verified.
 
 ## Private validation
 
@@ -42,13 +46,41 @@ The automated headless Brave check uses a temporary profile and a loopback HTTP 
 
 The production manifest requires tabs, idle, storage, alarms and favicon, with notifications as a separately requested optional permission, rejects incognito, and restricts extension-page connections, frames and objects. There is no network client, content script, history API, remote asset or analytics. The favicon permission is for the browser’s local cache only; the synthetic offline and network checks are documented in the verification report. The local key stays beside its data in the same profile, which limits protection against profile compromise.
 
-Phase 4 implements the [approved sharing plan](../ROADMAP.md#phase-4--public-v1-sharing-quality). Run `python3 tracker/scripts/sharing-check.py` from the repository root after building to validate the packaged editor with encrypted synthetic records, and `python3 tracker/scripts/native-share-check.py` for the actual native file chooser capability and dismissal with a fictional PNG. Both use disposable offline profiles. The fictional prototype remains a separate permission-free build. Existing Phase 2 and Phase 3/4 control records migrate in place. The reminder remains off on migration. Observations and site humor begin off on migration so those features can be selected after disclosure. New activation uses the approved defaults.
+Phase 4 implements the [approved sharing plan](../ROADMAP.md#phase-4--public-v1-sharing-quality). Run `python3 tracker/scripts/sharing-check.py` from the repository root after building to validate the packaged editor with encrypted synthetic records, and `python3 tracker/scripts/native-share-check.py` for the actual native file chooser capability and dismissal with a fictional PNG. Both use disposable offline profiles. The fictional prototype remains a separate permission-free build. Existing logical schemas 1–3 migrate to schema 4. Earlier reminder settings and activity remain intact. New site rules, Gentle alerts and the automatic guess preference begin off, including when notifications were already granted. Observations and site humor begin off when migrating the oldest Phase 2 schema. New activation uses the approved defaults.
+
+## Priority 1 controls
+
+- From Overview, select a site name or **Manage sites**, which opens Settings → Website controls. All configured websites appear immediately, including those without recorded activity, with their enabled daily budget, mode and visit timer choice. Click a row to edit its rule. Enter a grouped hostname below the list to configure a new website. If a rule is already exhausted, confirm the effect before saving.
+- Gentle shows a named popup notice only while its site is the currently verified foreground website. Its reached state remains in site controls and the private daily receipt. **Enable Gentle alerts** in Settings → Website controls is an optional, separate notification choice. Mindful lets you finish or add five recorded minutes. Strict interrupts foreground use for the remainder of the reporting date. These two modes select a private extension tab in the verified window and preserve the source tab. A successful continuation closes the resolved helper. Timing and return depend on browser events. The site can load and continue playing sound. On a delayed alarm, recorded time can exceed the limit.
+- Intentional Visits offers 5, 15, 30 or custom minutes and an equally accessible skip. The Visit duration selector explains that the timer pauses when switching away. Start and Skip both close the verified helper on successful return. The timer consumes accepted site time and observes the five-minute quiet return window. Budget decisions take precedence. Private annotations distinguish allocated minutes from recorded use. Removing a rule keeps its historical annotations. Deleting today resets the rule's use while keeping its configuration.
+- **Guess first** in Overview offers a frozen daily estimate with a skippable reveal. The optional automatic prompt applies to today’s daily receipt. The receipt and compact popup have no separate guess CTA. **Share result** starts a names-free, undated preview with an independent artwork choice and the ordinary PNG delivery flow.
+- The current-site badge is enabled automatically after Start tracking. Turn it off with **Show current website’s time on the toolbar icon** under Settings → Appearance & voice → Toolbar. The lime badge follows the current verified site, shows today’s cumulative estimate in seconds, minutes or hours, and clears on pause or ineligible focus. It uses a read-only display preview and the normal checkpoints; updates can be delayed during worker or system suspension. Upgrades without a prior badge setting receive the default after existing tracking consent. Saved 0.5.3 choices are respected. No badge before tracking consent. After popup dismissal or an inconclusive focus transition, a bounded fresh foreground check restores the badge when eligible.
+- Settings has five categories in a left sidebar with one right-hand panel. On narrower windows the category navigation reflows above the controls.
+
+The P1 controls use the existing verified accounting reducer, encrypted repository and serialized coordinator. The guard and deadline adapter share the same pending decision and session state. The `site-check` alarm is a one-shot reconciliation hint. The browser may delay delivery. A guard that repeatedly fails exposes an unavailable state and a retry through saved site controls. Keep the experimental foreground semantics in mind until the full [exit matrix](../ROADMAP.md#conversation-1--priority-1) is complete.
+
+Run the new packaged checks from the repository root, after building. They use synthetic records and disposable profiles.
+
+```sh
+python3 tracker/scripts/foreground-check.py
+python3 tracker/scripts/control-check.py
+python3 tracker/scripts/site-directory-check.py
+python3 tracker/scripts/badge-check.py
+python3 tracker/scripts/badge-popup-check.py
+IR_DEADLINE=1 python3 tracker/scripts/control-check.py
+python3 tracker/scripts/site-directory-check.py
+python3 tracker/scripts/badge-check.py
+python3 tracker/scripts/badge-popup-check.py
+IR_BASELINE=/path/to/preserved/0.4.4/build python3 tracker/scripts/upgrade-check.py
+```
+
+The last command tests sealed reader compatibility by transferring a closed synthetic IndexedDB to an isolated profile at the same unpacked extension path. The original-profile update/restart matrix is a separate open gate.
 
 ## Verification status
 
 The 0.4.1 reminder tests run with `python3 tracker/scripts/reminder-check.py` and `python3 tracker/scripts/reminder-grant-check.py` from the repository root. The latter uses a disposable permission-granted upgrade fixture and actual local alarm delivery. See the verification report for the observed fresh prompt limitation.
 
-See [verification notes](VERIFICATION.md) for actual commands, observed behavior, and remaining gates. The private build is suitable for controlled synthetic review. Completion of the full Brave lifecycle, timing, private-window and network matrix is required before ordinary-profile use; Chrome compatibility and publication remain separately gated.
+See [verification notes](VERIFICATION.md) for actual commands, observed behavior, and remaining gates. The private build is suitable for controlled synthetic review. Completion of the full Brave lifecycle, timing, accessibility and Priority 1 matrix is required before ordinary-profile use. Chrome stable and minimum-version compatibility and publication remain gated.
 
 ## Local catalogue and comparisons
 

@@ -4,9 +4,30 @@
 
 **Your internet, itemized.** One click answers “Where did my browsing time go?” A private receipt turns the answer into something worth keeping. A friend can see the illustrated personality without seeing a single website, time or count. The usefulness of the daily answer, emotional appeal of the print and desire to share are hypotheses to validate separately.
 
+## Product direction
+
+Curiosity brings someone to the first receipt. A useful answer and the choice to act on it should bring them back. These are hypotheses to test. Preserve the daily question and the illustrated keepsake as the primary experience. Give someone a choice about their next visit, then itemize what actually happened. Use gentle language and avoid guilt, rankings, forced discipline or judgments about productive time. Keep all existing paths usable when every extra is off.
+
+| Expansion scope | Relationship to the receipt |
+| --- | --- |
+| [Priority 1 · Core expansion](PRIORITY-1.md) | Time Budgets and Intentional Visits add private site annotations. Guess Your Receipt offers a skippable reveal and a dedicated print. Internet Inflation’s scenario calculation remains tested; its interface was removed in 0.5.1 at the owner’s request. |
+| [Priority 2 · Extended experience](PRIORITY-2.md) | Focus Sessions reuse site interventions and end in a small private slip. Internet Fingerprint turns a week into local artwork. Time Valuation optionally interprets the receipt at a user-chosen rate. |
+
+Priority 1 is implemented for private validation in 0.5.5, with the owner-requested removal of the Inflation surface. Priority 2 remains a proposal. The owner also authorized a current-site cumulative toolbar duration enabled by default after tracking consent, with an off switch, based on the same browsing estimate. The rest of this document defines the baseline. See the [roadmap](ROADMAP.md#expansion-delivery) for open gates and the [verification log](tracker/VERIFICATION.md) for evidence.
+
+### Measurement vocabulary across both priorities
+
+| Term | Meaning |
+| --- | --- |
+| Estimated browsing time | Sum of accepted foreground intervals in the period. The ordinary receipt remains authoritative. |
+| Recorded site time | The subset assigned to one grouped key. All keys sum to browsing time. Site budgets and intention timers consume this quantity only. |
+| Allowance | A user choice measured in minutes. Report grants and actual use separately. Never enter an allowance in the time total. |
+| Elapsed session time | Running wall time chosen for Focus, independent of tab, device activity and recording. Recorded session browsing is the intersection with accepted intervals. |
+| Interpretations | Guesses are user estimates, projections are conditional arithmetic, artwork is a coarse encoding and money is hypothetical. None changes time, coverage, visits, comparisons or earned personalities. |
+
 ## Product boundaries
 
-- Free, offline, one profile on one device. No account, backend, AI service, ads, tracking scripts, product telemetry, sync, external assets, content scripts, history import or incognito. An optional, user-enabled daily receipt reminder is the only notification. No blocking, streaks, rewards for volume or social graph. Never infer human attention, intent, identity or productivity.
+- Baseline and private testing remain free, offline, one profile on one device. No account, backend, AI service, ads, tracking scripts, product telemetry, sync, external assets, content scripts, history import or incognito. An optional, user-enabled daily receipt reminder is the only notification. No blocking, streaks, rewards for volume or social graph. Never infer human attention, intent, identity or productivity.
 - One toolbar popup and one extension-owned page with welcome, overview, private receipt, sharing, Weekly Wrapped and settings. Keep the controls quiet and make original illustrated characters central to the brand. See [design](DESIGN.md).
 - [Architecture](ARCHITECTURE.md) defines estimates and storage. [Privacy](PRIVACY.md) defines consent and disclosure. The approved defaults are measurement hypotheses pending real Brave and Chrome tests. No adoption, compliance or accuracy claims follow from this plan.
 
@@ -38,7 +59,7 @@ Totals use raw milliseconds. Round down once for display, use “<1 min” for p
 
 ## Required surfaces
 
-- **Popup** shows status and one-click pause/resume, today, matched delta, three leading sites and proportional strip including remainder, tabs opened, site count, optional observation, **View receipt**, overview and settings. No scroll in the reference layout. Off, waiting, paused and error states replace misleading numbers or actions.
+- **Popup** shows status and one-click pause/resume, today, matched delta, three leading sites and proportional strip including remainder, tabs opened, site count, optional observation, **View receipt**, overview and settings. No scroll in the reference layout. Off, waiting, paused and error states replace misleading numbers or actions. Temporary eligibility explanations appear on the full private pages, while the popup shows the tracking state and actionable errors.
 - **Overview** defaults to today. Switch day/week, go back/forward, pick a retained date, return to today. Display total, comparison, one 24-hour or seven-day plot with textual equivalents and hour-range/duration tooltips, site list with time, share and visits, tab counts, longest stretch and optional character. Select a weekly column to inspect a date. Missing days are marked. Offer the receipt for the selected period and exclusions from site rows.
 - **History** uses one date navigator. Detailed history defaults to 90 reporting dates including today, with 7, 30 and explicit 365-day alternatives. Regenerate receipts from retained detail. Label missing, in-progress and partial coverage. Never reconstruct expired website rows from summaries.
 - **Settings** includes stop/resume, estimate rules, zone, appearance, voice and site humor, exclusions, both retention choices, deletion by date, reset and optional receipt reminder. Show losses before shortening retention. **Keep my year in numbers** is separately opt-in, initially off. Retain domain-free daily totals for 400 reporting dates beginning the reporting day after opt-in, including today in the rolling window. Disabling deletes the summary archive after confirmation. No retroactive collection. No annual presentation in V1.

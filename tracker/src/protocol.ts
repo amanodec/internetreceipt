@@ -1,3 +1,5 @@
+import { modes, validMinutes, type Config, type Directory, type Slip } from './policy';
+import { exclusionKey } from './site';
 import { characters, type CharacterId } from './characters';
 import { validDay } from "./repository";
 import { validReminderMinute } from "./reminder";
@@ -5,10 +7,15 @@ import { validReminderMinute } from "./reminder";
 import type { Day, State, Retention, Voice, Theme } from './core';
 
 export type Command =
+  | {kind:'sites';key:string}
+  | ({kind:'rule';key:string;generation:number;date:string;confirm:boolean}&Config)
+  | {kind:'alerts'|'guessPreference'|'badgePreference';enabled:boolean}
+  | {kind:'slip'}
+  | {kind:'answer';id:string;minutes:number|null}
   | {kind:'read'; date?:string; week?:boolean}
   | {kind:'start'; idle:number; audio:boolean; exclusions:string[]; retention?:Retention; archive?:boolean}
-  | {kind:'pause'|'resume'|'reset'}
-  | {kind:'open'; page?:'settings'|'overview'|'receipt'|'weekly'}
+  | {kind:'pause'|'resume'|'reset'|'popupClosed'}
+  | {kind:'open'; page?:'settings'|'overview'|'receipt'|'weekly'|'guess'|'direct'}
   | {kind:'exclude'|'include'; key:string}
   | {kind:'estimate'; idle:number; audio:boolean}
   | {kind:'delete'; date:string}
@@ -24,14 +31,14 @@ export type Report = {
   today:string; dates:string[]; day:Day|null; revision:number; generation:number;
   comparison:{from:number;to:number;delta:number}|null;
   activity:Activity|null; retention:Retention; archiveStart:string|null; archiveDates:string[]; theme:Theme; voice:Voice; siteHumor:boolean;
-  reminderEnabled:boolean; reminderMinute:number; reminderAvailable:boolean;
+  guess:boolean;alerts:boolean;badge:boolean;gentle:boolean;reachedSite:string|null;guardProblem:boolean;reminderEnabled:boolean; reminderMinute:number; reminderAvailable:boolean;
   periodDays:Day[]; previousDays:Day[]; cutoff:number; recapReady:boolean;
 };
 export type Numbers = {
   date:string; end?:string; cutoff:number; partial:boolean; total:number; opens:number; closes:number;
   siteCount:number; visits:number; longest:number; character?:CharacterId;
 };
-export type Response = {ok:true; report?:Report; numbers?:Numbers} | {ok:false;error:'interrupted'|'stop-failed'|'invalid'|'clock'|'stale'|'reminder-permission'|'reminder-failed'};
+export type Response = {ok:true; directory?:Directory; slip?:Slip; report?:Report; numbers?:Numbers} | {ok:false;error:'interrupted'|'stop-failed'|'invalid'|'clock'|'stale'|'reminder-permission'|'reminder-failed'};
 const dateOk=(d:unknown)=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
 const mondayOk=(d:unknown)=>dateOk(d)&&new Date(String(d)+'T00:00:00Z').getUTCDay()===1;
 const retentionOk=(v:unknown)=>[7,30,90,365].includes(v as number);
@@ -42,11 +49,18 @@ export function validCommand(v:unknown):v is Command {
   if(!v||typeof v!=='object'||Array.isArray(v))return false;
   const c=v as Record<string,unknown>;
   const exact=(...names:string[])=>Object.keys(c).length===names.length+1&&names.every(n=>Object.hasOwn(c,n));
+  const key=()=>typeof c.key==='string'&&exclusionKey(c.key)===c.key;
   switch(c.kind){
+    case 'sites':return exact('key')&&(c.key===''||key());
+    case 'rule':return exact('key','generation','date','minutes','mode','ask','confirm')&&key()&&dateOk(c.date)&&nonnegative(c.generation)&&
+      validMinutes(c.minutes,0)&&modes.some(m=>m===c.mode)&&typeof c.ask==='boolean'&&typeof c.confirm==='boolean';
+    case 'alerts':case 'guessPreference':case 'badgePreference':return exact('enabled')&&typeof c.enabled==='boolean';
+    case 'slip':return exact();
+    case 'answer':return exact('id','minutes')&&typeof c.id==='string'&&/^[a-f0-9-]{36}$/.test(c.id)&&(c.minutes===null||validMinutes(c.minutes,0));
     case 'read':return exact()||exact('date')&&dateOk(c.date)||exact('date','week')&&mondayOk(c.date)&&c.week===true;
     case 'start':return (exact('idle','audio','exclusions')||exact('idle','audio','exclusions','retention','archive')&&retentionOk(c.retention)&&typeof c.archive==='boolean')&&idleOk(c.idle)&&typeof c.audio==='boolean'&&Array.isArray(c.exclusions)&&c.exclusions.length<=500&&c.exclusions.every(k=>typeof k==='string'&&k.length<=253);
-    case 'pause':case 'resume':case 'reset':return exact();
-    case 'open':return exact()||exact('page')&&['settings','overview','receipt','weekly'].includes(String(c.page));
+    case 'pause':case 'resume':case 'reset':case 'popupClosed':return exact();
+    case 'open':return exact()||exact('page')&&['settings','overview','receipt','weekly','guess','direct'].includes(String(c.page));
     case 'include':case 'exclude':return exact('key')&&typeof c.key==='string'&&c.key.length<=253;
     case 'estimate':return exact('idle','audio')&&idleOk(c.idle)&&typeof c.audio==='boolean';
     case 'retention':return exact('days')&&retentionOk(c.days);
@@ -65,6 +79,16 @@ export function validResponse(value:unknown):value is Response {
   const r=value as Record<string,unknown>;
   if(r.ok===false)return ['interrupted','stop-failed','invalid','clock','stale','reminder-permission','reminder-failed'].includes(String(r.error));
   if(r.ok!==true)return false;
+  if(r.directory!==undefined){
+    const d=r.directory as Directory;
+    if(!d||!dateOk(d.date)||!nonnegative(d.generation)||typeof d.partial!=='boolean'||!Array.isArray(d.sites)||
+      !d.sites.every(row=>row&&typeof row.key==='string'&&exclusionKey(row.key)===row.key&&modes.includes(row.mode)&&validMinutes(row.minutes,0)&&typeof row.ask==='boolean'&&nonnegative(row.used)&&nonnegative(row.limit)))return false;
+  }
+  if(r.slip!==undefined){
+    const a=r.slip as Slip;
+    if(!a||typeof a.key!=='string'||exclusionKey(a.key)!==a.key||typeof a.id!=='string'||!['Strict','Mindful','entry','expiry'].includes(a.action)||
+      ![a.used,a.limit,a.intended,a.consumed,a.grants,a.minutes].every(nonnegative)||!themeOk(a.theme)||!voiceOk(a.voice)||!dateOk(a.reset)||typeof a.zone!=='string'||typeof a.inline!=='boolean')return false;
+  }
   if(r.numbers!==undefined){
     const n=r.numbers as Partial<Numbers>|null;
     if(!n||!dateOk(n.date)||n.end!==undefined&&!dateOk(n.end)||typeof n.partial!=='boolean'||(n.character!==undefined&&!Object.hasOwn(characters,n.character))||![n.cutoff,n.total,n.opens,n.closes,n.siteCount,n.visits,n.longest].every(nonnegative))return false;
@@ -76,6 +100,8 @@ export function validResponse(value:unknown):value is Response {
       !Array.isArray(p.exclusions)||!p.exclusions.every(k=>typeof k==='string')||
       !retentionOk(p.retention)||!(p.archiveStart===null||dateOk(p.archiveStart))||!Array.isArray(p.archiveDates)||!p.archiveDates.every(dateOk)||!themeOk(p.theme)||!voiceOk(p.voice)||typeof p.siteHumor!=='boolean'||
       !Array.isArray(p.periodDays)||!Array.isArray(p.previousDays)||![...p.periodDays,...p.previousDays].every(d=>d&&validDay(d,d.date))||!nonnegative(p.cutoff)||Number(p.cutoff)>96||typeof p.recapReady!=='boolean'||
+      ![p.guess,p.gentle,p.alerts,p.badge,p.guardProblem].every(v=>typeof v==='boolean')||
+      !(p.reachedSite===null||typeof p.reachedSite==='string'&&exclusionKey(p.reachedSite)===p.reachedSite)||
       typeof p.reminderEnabled!=='boolean'||!validReminderMinute(p.reminderMinute)||typeof p.reminderAvailable!=='boolean'||
       !nonnegative(p.generation)||!nonnegative(p.revision)||
       (p.status==='on'?!activities.includes(p.activity as Activity):p.activity!==null)||

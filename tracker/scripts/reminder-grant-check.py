@@ -40,6 +40,7 @@ with TemporaryDirectory(prefix='internetreceipt-reminder-granted-') as temp, syn
             print('Production upgrade removed grant; native optional permission approval must be checked separately.',flush=True)
         else:
             page.get_by_role('button',name='Start tracking',exact=True).click();page.get_by_role('button',name='Settings',exact=True).click()
+            page.get_by_role('button',name='Receipts & reminders',exact=True).click()
             page.get_by_role('heading',name='Receipt reminder').wait_for()
             # The grant already exists in this explicitly authorized disposable test profile.
             page.get_by_role('button',name='Enable reminder').click()
@@ -55,7 +56,23 @@ with TemporaryDirectory(prefix='internetreceipt-reminder-granted-') as temp, syn
             page.get_by_role('button',name='Resume',exact=True).click();page.get_by_role('button',name='Pause',exact=True).wait_for();assert alarm()
             # Seed a synthetic record while paused, then configure a real upcoming civil minute.
             page.get_by_role('button',name='Pause',exact=True).click();page.get_by_role('button',name='Resume',exact=True).wait_for()
+            assert page.evaluate('''async()=>{
+              const {report:r}=await chrome.runtime.sendMessage({kind:'read'});
+              return (await chrome.runtime.sendMessage({kind:'rule',key:'example.com',generation:r.generation,date:r.today,mode:'Gentle',minutes:1,ask:false,confirm:false})).ok;
+            }''')
+            assert not report()['alerts']
+            page.get_by_role('button',name='Website controls',exact=True).click()
+            page.get_by_role('button',name='Enable Gentle alerts').click()
+            page.get_by_role('button',name='Disable Gentle alerts').wait_for()
+            assert report()['alerts']
             page.evaluate(SEED);page.get_by_role('button',name='Resume',exact=True).click();page.get_by_role('button',name='Pause',exact=True).wait_for()
+            assert 'gentle-budget' in page.evaluate('chrome.notifications.getAll()')
+            page.get_by_role('button',name='Disable Gentle alerts').click()
+            page.get_by_role('button',name='Enable Gentle alerts').wait_for()
+            assert 'gentle-budget' not in page.evaluate('chrome.notifications.getAll()')
+            assert report()['reminderEnabled'] and alarm() and page.evaluate("chrome.permissions.contains({permissions:['notifications']})")
+            print('Independent Gentle opt-in, generic notification ID, cancellation and retained reminder passed',flush=True)
+            page.get_by_role('button',name='Receipts & reminders',exact=True).click()
             local=page.evaluate("""()=>{const d=new Date(Date.now()+70000);return new Intl.DateTimeFormat('en-GB',{timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d)}""")
             page.locator('input[type=time]').fill(local);page.get_by_role('button',name='Save time').click()
             for _ in range(30):

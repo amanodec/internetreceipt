@@ -1,5 +1,6 @@
 import { addDates, dateAt, localMinuteEpoch } from './core';
 
+export const GENTLE='gentle-budget';
 export const REMINDER_ALARM='receipt-reminder';
 export const REMINDER_NOTIFICATION='receipt-reminder';
 export const REMINDER_LATE_LIMIT=15*60000;
@@ -20,6 +21,7 @@ export function nextReminder(now:number,zone:string,minute:number,lastDate:strin
 export interface ReminderPort {
   allowed():Promise<boolean>;
   schedule(when:number|null,preserveDue?:number):Promise<void>;
+  gentle?(show:boolean):Promise<void>;
   notify():Promise<void>;
   clear():Promise<void>;
   revoke():Promise<void>;
@@ -36,6 +38,10 @@ export class ChromeReminder implements ReminderPort {
     const current=await chrome.alarms.get(REMINDER_ALARM);
     if(when===null){if(current)await chrome.alarms.clear(REMINDER_ALARM);}
     else if(current?.scheduledTime!==when&&(!current||current.scheduledTime!==preserveDue))await chrome.alarms.create(REMINDER_ALARM,{when});
+  }
+  async gentle(show:boolean){
+    if(show)await chrome.notifications.create(GENTLE,{type:'basic',title:'InternetReceipt',message:'A time budget has been reached.',iconUrl:chrome.runtime.getURL('assets/icon-128.png'),silent:true});
+    else if(chrome.notifications?.clear)await chrome.notifications.clear(GENTLE);
   }
   async notify(){
     await chrome.notifications.create(REMINDER_NOTIFICATION,{

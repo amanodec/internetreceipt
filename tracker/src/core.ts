@@ -1,3 +1,4 @@
+import { advance, clearVisits, credit, defaults, type Features, type Note } from './policy';
 import { RULES } from './site';
 
 export const MAX_GAP = 90_000;
@@ -7,15 +8,15 @@ export type Candidate = {site: string; tab: number; window: number; sound: boole
 export type Hint =
   | {kind:'refresh' | 'focus' | 'idle' | 'uncertain'}
   | {kind:'tab'; tab:number}
-  | {kind:'activate' | 'window'; window:number}
+  | {kind:'activate' | 'window'; window:number;tab?:number}
   | {kind:'life'; event:'open' | 'close'; tab:number; regular:boolean};
 type Mode = 'active' | 'audio' | 'none';
-type Cursor = {
+export type Cursor = {
   end:number; candidate:Candidate | null; mode:Mode; soundSince:number | null;
   date:string; stretch:number; visited:boolean; coverageStart:number;
 };
 export type Day = {
-  date:string; version:number; sites:Record<string,{ms:number;visits:number}>;
+  mixed?:boolean; notes?:Record<string,Note>; date:string; version:number; sites:Record<string,{ms:number;visits:number}>;
   buckets:number[]; coverage:boolean[]; opens:number; closes:number;
   audio:number; longest:number; partial:boolean; cutoff:number;
 };
@@ -25,7 +26,7 @@ export type Theme = 'system'|'light'|'dark';
 export type ReminderSettings = {enabled:boolean; minute:number; lastDate:string|null};
 export type Preferences = {retention:Retention; archiveStart:string|null; theme:Theme; voice:Voice; siteHumor:boolean; reminder:ReminderSettings};
 export type State = Preferences & {
-  schema:3; rules:string; consent:0 | 1; status:'off' | 'on' | 'paused';
+  schema:4; features:Features; rules:string; consent:0 | 1; status:'off' | 'on' | 'paused';
   zone:string; idle:number; audio:boolean; exclusions:string[];
   version:number; generation:number; nonce:string; watermark:number;
   cursor:Cursor | null; recent:{key:string;at:number}[];
@@ -36,11 +37,11 @@ export type Observation = {
   at:number; end:number; candidate:Candidate | null; idle:Idle; hint:Hint; nonce:string;
 };
 export function initial(zone='UTC'):State {
-  return {schema:3,reminder:{enabled:false,minute:1320,lastDate:null},retention:90,archiveStart:null,theme:'system',voice:'funny',siteHumor:true,summaryRefs:{},rules:RULES,consent:0,status:'off',zone,idle:180,audio:true,
+  return {schema:4,features:defaults(),reminder:{enabled:false,minute:1320,lastDate:null},retention:90,archiveStart:null,theme:'system',voice:'funny',siteHumor:true,summaryRefs:{},rules:RULES,consent:0,status:'off',zone,idle:180,audio:true,
     exclusions:[],version:1,generation:0,nonce:'',watermark:0,cursor:null,recent:[],refs:{}};
 }
 export function newDay(date:string,version:number):Day {
-  return {date,version,sites:{},buckets:Array(96).fill(0),coverage:Array(96).fill(false),
+  return {date,version,mixed:false,sites:{},buckets:Array(96).fill(0),coverage:Array(96).fill(false),
     opens:0,closes:0,audio:0,longest:0,partial:false,cutoff:0};
 }
 const formatters = new Map<string,Intl.DateTimeFormat>();
@@ -108,6 +109,7 @@ export function prune(state:State,today:string){
 function dayFor(state:State,days:Days,date:string){
   const day=days[date]??(days[date]=newDay(date,state.version));
   if(day.version!==state.version){
+    if(total(day)>0)day.mixed=true;
     day.version=state.version;
     day.coverage.fill(false);
     day.partial=true;
@@ -136,6 +138,15 @@ function explains(h:Hint,old:Candidate|null){
     (h.kind==='tab'&&h.tab===old.tab) ||
     (h.kind==='life'&&h.event==='close'&&h.tab===old.tab);
 }
+// Both recording and the optional read-only toolbar preview use this continuity check.
+export function verifiedInterval(old:Cursor|null,candidate:Candidate|null,o:Pick<Observation,'at'|'end'|'idle'|'hint'>):old is Cursor{
+  const matching=same(old?.candidate??null,candidate);
+  const gap=old?o.at-old.end:0;
+  return !!old && gap>=0 && gap<=MAX_GAP && o.end-o.at<=2000 &&
+    o.hint.kind!=='uncertain' && (matching || explains(o.hint,old.candidate)) &&
+    (old.mode!=='audio'||(candidate?.sound&&matching)||explains(o.hint,old.candidate)) &&
+    (old.mode!=='active'||o.idle==='active'||explains(o.hint,old.candidate));
+}
 export function count(state:State,days:Days,o:Observation){
   if(o.hint.kind!=='life'||!o.hint.regular) return;
   const key=o.hint.event+':'+o.hint.tab;
@@ -152,6 +163,7 @@ export function observe(state:State,days:Days,o:Observation){
   if(o.end<state.watermark || o.at<(state.cursor?.end??0)) return;
   if(state.nonce!==o.nonce){
     if(state.cursor) partial(state,days,o.at);
+    clearVisits(state.features);state.features.helpers={};
     state.cursor=null;state.recent=[];state.nonce=o.nonce;
   }
   state.watermark=Math.max(state.watermark,o.end);
@@ -160,10 +172,7 @@ export function observe(state:State,days:Days,o:Observation){
   const candidate=o.idle==='locked'||!o.candidate||state.exclusions.includes(o.candidate.site)?null:o.candidate;
   const matching=same(old?.candidate??null,candidate);
   const gap=old?o.at-old.end:0;
-  const verified=!!old && gap>=0 && gap<=MAX_GAP && o.end-o.at<=2000 &&
-    o.hint.kind!=='uncertain' && (matching || explains(o.hint,old.candidate)) &&
-    (old.mode!=='audio'||(candidate?.sound&&matching)||explains(o.hint,old.candidate)) &&
-    (old.mode!=='active'||o.idle==='active'||explains(o.hint,old.candidate));
+  const verified=verifiedInterval(old,candidate,o);
   let stretch=verified?old.stretch:0;
   let visited=verified&&old.visited;
   let date=old?.date??dateAt(o.end,state.zone);
@@ -181,6 +190,7 @@ export function observe(state:State,days:Days,o:Observation){
       const item=day.sites[old.candidate.site]??(day.sites[old.candidate.site]={ms:0,visits:0});
       if(!visited){item.visits++;visited=true;}
       item.ms+=slice.ms; day.buckets[slice.quarter]=(day.buckets[slice.quarter]??0)+slice.ms;
+      credit(state.features,day,{start:slice.start,end:slice.end,date,key:old.candidate.site,audio:old.mode==='audio'});
       if(old.mode==='audio')day.audio+=slice.ms;
       stretch+=slice.ms;day.longest=Math.max(day.longest,stretch);
     }
@@ -192,6 +202,8 @@ export function observe(state:State,days:Days,o:Observation){
   const currentDate=dateAt(o.end,state.zone);
   if(currentDate!==date||!continuity||mode==='none')stretch=0;
   if(currentDate!==date||!continuity||mode==='none'||old?.candidate?.site!==candidate?.site)visited=false;
+  if(o.idle==='locked'&&o.hint.kind!=='uncertain')clearVisits(state.features);
+  advance(state.features,currentDate,o.end,mode!=='none'?candidate?.site:undefined);
   if(o.hint.kind==='uncertain'){
     state.cursor=null;
     return;
@@ -202,7 +214,7 @@ export function observe(state:State,days:Days,o:Observation){
   if(d&&!old)d.partial=true;
   if(d)d.cutoff=Math.max(d.cutoff,o.end);
 }
-export function offsetChanges(date:string,zone:string){
+export function civilBounds(date:string,zone:string){
   const midnight=Date.parse(date+'T00:00:00Z');
   // Find the first instant of each civil date independently, including fractional offsets.
   function boundary(target:string){
@@ -215,6 +227,13 @@ export function offsetChanges(date:string,zone:string){
     return low;
   }
   const first=boundary(date),next=boundary(addDates(date,1));
+  return {first,next};
+}
+export function civilMinutes(date:string,zone:string){
+  const {first,next}=civilBounds(date,zone);return (next-first)/60000;
+}
+export function offsetChanges(date:string,zone:string){
+  const {first,next}=civilBounds(date,zone);
   return first===next||civil(first,zone).offset!==civil(next-1,zone).offset;
 }
 export function compare(today:Day,yesterday:Day,cutoff:number,zone:string){

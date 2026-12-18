@@ -247,3 +247,117 @@ it('rejects export authorization when a deletion is queued during its report rea
   expect(await exportCheck).toEqual({ok:false,error:'stale'});
   expect((await erase).ok).toBe(true);
 });
+
+it('fences a decision by source, document, nonce and single use across a worker restart',async()=>{
+  const {repo,browser}=setup();
+  const document=crypto.randomUUID(),sender={tab:2,window:1,document};
+  let returns=0;
+  const adapter={schedule:async()=>{},prepare:async()=>2,document:async()=>document,active:async()=>true,
+    show:async()=>{},changed(){},resume:async()=>{returns++;}};
+  const coordinator=()=>new Coordinator(repo,browser,undefined,undefined,undefined,adapter);
+  const c=coordinator();
+  await c.command({kind:'start',idle:180,audio:true,exclusions:[]});
+  browser.clock+=60000;
+  const read=await c.command({kind:'read'});
+  if(!read.ok||!read.report)throw Error();
+  const {today:date,generation}=read.report;
+  const key='example.com';
+  await c.command({kind:'rule',key,minutes:1,mode:'Mindful',ask:true,confirm:true,date,generation});
+  const resume=coordinator(),slip=await resume.command({kind:'slip'},sender);
+  if(!slip.ok||!slip.slip)throw Error('No slip');
+  const action={kind:'answer',id:slip.slip.id,minutes:5} as const;
+  expect((await resume.command(action,{...sender,document:crypto.randomUUID()})).ok).toBe(false);
+  expect((await resume.command({...action,minutes:0},sender)).ok).toBe(false);
+  const results=await Promise.all([resume.command(action,sender),resume.command(action,sender)]);
+  expect(results.map(r=>r.ok)).toEqual([true,false]);expect(returns).toBe(1);
+  const snap=await repo.read();
+  expect(snap.state.features.rules[key]?.limit).toBe(360000);
+  expect((await repo.days(snap,[date]))[date]?.notes?.[key]?.grants).toBe(1);
+  await resume.command({kind:'delete',date});
+  expect((await repo.read()).state.features.rules[key]).toMatchObject({limit:60000,choice:null});
+  await resume.command({kind:'exclude',key});
+  expect((await repo.read()).state.features.rules).toEqual({});
+  expect((await resume.command(action,sender)).ok).toBe(false);
+});
+
+it('reports a Gentle limit only for the currently verified site and retains its receipt annotation',async()=>{
+  const {browser,coordinator:c}=setup();
+  await c.command({kind:'start',idle:180,audio:true,exclusions:[]});
+  browser.clock+=60000;
+  const initial=await c.command({kind:'read'});
+  if(!initial.ok||!initial.report)throw Error('Missing report');
+  const {today:date,generation}=initial.report;
+  await c.command({kind:'rule',key:'example.com',minutes:1,mode:'Gentle',ask:false,confirm:true,date,generation});
+  const read=async()=>{
+    const result=await c.command({kind:'read'});
+    if(!result.ok||!result.report)throw Error('Missing report');
+    return result.report;
+  };
+  expect((await read()).reachedSite).toBe('example.com');
+  browser.next={candidate:{site:'example.org',tab:2,window:1,sound:false},idle:'active'};
+  await c.event({kind:'activate',window:1,tab:2});
+  const other=await read();
+  expect(other.reachedSite).toBeNull();
+  expect(other.day?.notes?.['example.com']?.reached).toBe(true);
+  browser.next={candidate:{site:'example.com',tab:1,window:1,sound:false},idle:'active'};
+  await c.event({kind:'activate',window:1,tab:1});
+  expect((await read()).reachedSite).toBe('example.com');
+  browser.next={candidate:null,idle:'active',reason:'no-focus'};
+  await c.event({kind:'focus'});
+  expect((await read()).reachedSite).toBeNull();
+  await c.command({kind:'pause'});
+  expect((await read()).reachedSite).toBeNull();
+});
+
+it('enables the badge on first tracking consent and respects an explicit disable through pause, resume and restart',async()=>{
+  const {repo,browser,coordinator:c}=setup();
+  const before=await c.command({kind:'read'});
+  expect(before.ok&&before.report?.badge).toBe(false);
+  const started=await c.command({kind:'start',idle:180,audio:true,exclusions:[]});
+  expect(started.ok&&started.report?.badge).toBe(true);
+  const disabled=await c.command({kind:'badgePreference',enabled:false});
+  expect(disabled.ok&&disabled.report?.badge).toBe(false);
+  await c.command({kind:'pause'});
+  const restarted=new Coordinator(repo,browser);
+  const resumed=await restarted.command({kind:'resume'});
+  expect(resumed.ok&&resumed.report?.badge).toBe(false);
+  const reset=await restarted.command({kind:'reset'});
+  expect(reset.ok&&reset.report?.badge).toBe(false);
+  const activatedAgain=await restarted.command({kind:'start',idle:180,audio:true,exclusions:[]});
+  expect(activatedAgain.ok&&activatedAgain.report?.badge).toBe(true);
+});
+
+it('recovers a badge after popup dismissal without an activation event and stops retrying while paused',async()=>{
+  const {repo,browser}=setup();
+  const {ToolbarBadge}=await import('../src/badge');
+  let text:string|null=null;
+  const badge=new ToolbarBadge(browser,{paint:async view=>{text=view?.text??null;}});
+  const c=new Coordinator(repo,browser,undefined,undefined,undefined,undefined,badge);
+  const waitFor=async(predicate:()=>boolean)=>{
+    for(let i=0;i<80;i++){if(predicate())return;await new Promise(resolve=>setTimeout(resolve,20));}
+    throw Error('Badge did not settle');
+  };
+  await c.command({kind:'start',idle:180,audio:true,exclusions:[]});
+  browser.clock+=60000;await c.command({kind:'read'});
+  await waitFor(()=>text==='1m');
+  browser.clock+=1000;browser.next={candidate:null,idle:'active',reason:'no-focus'};
+  await c.event({kind:'focus'},undefined,true);
+  await waitFor(()=>text===null);
+  // No new Chrome activation or focus event arrives when the native popup closes.
+  // The first recovery sample can still see the popover's transient focus state.
+  expect(await c.command({kind:'popupClosed'})).toEqual({ok:true});
+  const first=browser.queries;
+  await waitFor(()=>browser.queries>first);
+  browser.clock+=5000;
+  browser.next={candidate:{site:'example.com',tab:1,window:1,sound:false},idle:'active'};
+  await waitFor(()=>text==='1m');
+  const snap=await repo.read();
+  const days=await repo.days(snap,Object.keys(snap.state.refs));
+  expect(Object.values(days).reduce((ms,d)=>ms+total(d),0)).toBe(61000);
+  c.recoverBadge();
+  await c.command({kind:'pause'});
+  const before=browser.queries;
+  await new Promise(resolve=>setTimeout(resolve,650));
+  expect(browser.queries).toBe(before);expect(text).toBeNull();
+  await badge.clear();
+});

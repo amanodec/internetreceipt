@@ -199,9 +199,10 @@ with TemporaryDirectory(prefix='internetreceipt-favicon-') as temp, sync_playwri
                         assert page.locator(selector).first.evaluate('e=>getComputedStyle(e).cursor')=='pointer', selector
                     page.get_by_role('button',name='View receipt',exact=True).click()
                     page.get_by_role('button',name='Make a shareable receipt').click()
-                    image=page.locator('.preview img');image.wait_for(timeout=10000)
-                    page.wait_for_function('document.querySelector(".preview img")?.naturalWidth===1080')
-                    assert 'The Tab Collector' in page.locator('[aria-label="Printable content"]').inner_text()
+                    image=page.locator('.print-preview');image.wait_for(timeout=10000)
+                    image.evaluate('img=>img.decode()')
+                    assert image.evaluate('img=>img.naturalWidth')==1080
+                    assert 'The Tab Collector' in page.locator('.print-equivalent').text_content()
                     assert 'example.com' not in page.locator('body').inner_text()
                     assert image.evaluate('e=>e.naturalHeight')==1350
                     image.screenshot(path=os.environ.get('IR_VISUAL','/tmp/internetreceipt-illustrated-preview.png'))
@@ -210,7 +211,7 @@ with TemporaryDirectory(prefix='internetreceipt-favicon-') as temp, sync_playwri
                     saved = downloaded.value.path().read_bytes()
                     assert struct.unpack('>II',saved[16:24])==(1080,1350)
                     equal = page.evaluate('''async bytes => {
-                      const preview=document.querySelector('.preview img');
+                      const preview=document.querySelector('.print-preview');
                       const saved=new Image();const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(bytes),x=>x.charCodeAt(0))],{type:'image/png'}));
                       try { saved.src=url;await saved.decode();const canvas=document.createElement('canvas');canvas.width=1080;canvas.height=1350;const ctx=canvas.getContext('2d');
                         const hash=async img=>{ctx.clearRect(0,0,1080,1350);ctx.drawImage(img,0,0);return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',ctx.getImageData(0,0,1080,1350).data))).join(',')};
@@ -220,11 +221,13 @@ with TemporaryDirectory(prefix='internetreceipt-favicon-') as temp, sync_playwri
                     assert equal, 'Saved illustrated receipt pixels differ from the preview'
                     old_src=image.get_attribute('src')
                     page.get_by_label('Include my earned personality').uncheck()
-                    page.wait_for_function('(old)=>document.querySelector(".preview img")?.naturalWidth===1080&&document.querySelector(".preview img").src!==old',arg=old_src)
-                    assert 'The Tab Collector' not in page.locator('[aria-label="Printable content"]').inner_text()
+                    image.wait_for()
+                    image.evaluate('img=>img.decode()')
+                    assert image.get_attribute('src')!=old_src and image.evaluate('img=>img.naturalWidth')==1080
+                    assert 'The Tab Collector' not in page.locator('.print-equivalent').text_content()
                     page.get_by_role('button',name='Overview',exact=True).click()
                     page.get_by_role('button',name='Previous period:',exact=False).click()
-                    page.get_by_text('No browsing time is recorded for this period.',exact=True).wait_for()
+                    page.get_by_text('Your browsing personality will take shape as you browse.',exact=True).wait_for()
                     page.get_by_role('button',name='Today',exact=True).click()
                     page.get_by_role('button',name='Weekly Wrapped').click()
                     page.get_by_text('A recap needs a completed',exact=False).wait_for()
@@ -234,7 +237,9 @@ with TemporaryDirectory(prefix='internetreceipt-favicon-') as temp, sync_playwri
                     assert page.locator('select').first.evaluate('e=>getComputedStyle(e).cursor')=='pointer'
                     assert page.locator('input[type=checkbox]').first.evaluate('e=>getComputedStyle(e).cursor')=='pointer'
                     page.set_viewport_size({'width':360,'height':700})
-                    assert page.evaluate('document.documentElement.scrollHeight>innerHeight'), 'Long settings page cannot scroll'
+                    page.get_by_role('button',name='Data & privacy',exact=True).click()
+                    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'Narrow settings overflow'
+                    assert page.evaluate('document.documentElement.scrollHeight>innerHeight'), 'Long data settings page cannot scroll'
                     print('actual site icons, hourly tooltip, pointer controls, illustrated preview toggle, and natural scroll verified',flush=True)
                 else:
                     assert page.evaluate(PIXELS, 'https://example.com/') is None

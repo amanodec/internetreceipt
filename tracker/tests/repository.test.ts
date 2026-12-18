@@ -89,12 +89,12 @@ it('migrates encrypted schema one in place and preserves paused history',async()
   snapshot.state.status='paused';snapshot.state.consent=1;
   const day=newDay('2026-12-17',1);day.sites['example.com']={ms:1000,visits:1};day.buckets[0]=1000;day.longest=1000;
   await repo.commit(snapshot,{[day.date]:day},[]);
-  const {retention,archiveStart,summaryRefs,theme,voice,siteHumor,reminder,...prior}=snapshot.state;
+  const {retention,archiveStart,summaryRefs,theme,voice,siteHumor,reminder,features,...prior}=snapshot.state;
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...prior,schema:1})));
   await rawEdit(name,store=>store.put({iv,bytes},'control'));
   const migrated=await repo.read();
-  expect(migrated.state).toMatchObject({schema:3,status:'paused',retention:90,archiveStart:null,summaryRefs:{},voice:'off',siteHumor:false});
+  expect(migrated.state).toMatchObject({schema:4,status:'paused',retention:90,archiveStart:null,summaryRefs:{},voice:'off',siteHumor:false});
   expect((await repo.days(migrated,[day.date]))[day.date]).toEqual(day);
   expect((await repo.read()).revision).toBe(migrated.revision);
 });
@@ -104,12 +104,53 @@ it('migrates an encrypted schema two control with the reminder disabled and pres
   snapshot.state.status='paused';snapshot.state.consent=1;snapshot.state.generation=17;
   const day=newDay('2026-12-17',1);day.sites['example.com']={ms:1000,visits:1};day.buckets[0]=1000;
   await repo.commit(snapshot,{[day.date]:day},[]);
-  const {reminder,...prior}=snapshot.state;
+  const {reminder,features,...prior}=snapshot.state;
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...prior,schema:2})));
   await rawEdit(name,store=>store.put({iv,bytes},'control'));
   const migrated=await repo.read();
-  expect(migrated.state).toMatchObject({schema:3,status:'paused',generation:17,reminder:{enabled:false,minute:1320,lastDate:null}});
+  expect(migrated.state).toMatchObject({schema:4,status:'paused',generation:18,reminder:{enabled:false,minute:1320,lastDate:null}});
   expect((await repo.days(migrated,[day.date]))[day.date]).toEqual(day);
   expect((await repo.read()).revision).toBe(migrated.revision);
+});
+
+it.each(['off','on','paused'] as const)('upgrades v3 %s with no new consent and preserves reminder',async status=>{
+  const name=crypto.randomUUID(),repo=new Repository(name),snap=await repo.read();
+  snap.state.status=status;snap.state.consent=status==='off'?0:1;
+  snap.state.reminder={enabled:status!=='off',minute:1280,lastDate:'2026-12-16'};
+  await repo.commit(snap,{},[]);
+  const {features,...old}=snap.state;
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control')},snap.key,new TextEncoder().encode(JSON.stringify({...old,schema:3})));
+  await rawEdit(name,store=>store.put({iv,bytes},'control'));
+  expect((await repo.read()).state).toEqual({...old,schema:4,generation:1,features:{...features,badge:status!=='off'}});
+});
+
+it('refuses extra private fields, unconfigured choices and invalid used amounts',async()=>{
+  const repo=new Repository(crypto.randomUUID()),snap=await repo.read(),d=newDay('2026-12-18',1);
+  d.sites['example.org']={ms:1000,visits:1};d.buckets[0]=1000;
+  d.notes={'example.org':{frozen:false,base:60000,evaluated:1000,changed:false,reached:false,grants:0,used:1,renewals:0,added:0}};
+  await expect(repo.commit(snap,{[d.date]:d},[])).rejects.toThrow('Invalid day');
+  delete d.notes;
+  Object.assign(snap.state.features,{extra:'secret'});
+  await expect(repo.commit(snap,{},[])).rejects.toThrow('Invalid control');
+});
+
+it.each([1,2] as const)('removes the old guess preference from feature version %s without losing existing data',async version=>{
+  const name=crypto.randomUUID(),repo=new Repository(name),snapshot=await repo.read();
+  snapshot.state.status='paused';snapshot.state.consent=1;
+  snapshot.state.reminder={enabled:true,minute:1280,lastDate:'2026-12-16'};
+  snapshot.state.features.rules['example.com']={minutes:30,mode:'Gentle',ask:true,revision:1,limit:1800000,noticed:false,choice:null};
+  const day=newDay('2026-12-17',1);day.sites['example.com']={ms:1000,visits:1};day.buckets[0]=1000;
+  await repo.commit(snapshot,{[day.date]:day},[]);
+  const {badge,...old}=snapshot.state.features;
+  const legacy={...old,version,guess:true,...(version===2?{badge:false}:{})};
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...snapshot.state,features:legacy})));
+  await rawEdit(name,store=>store.put({iv,bytes},'control'));
+  const upgraded=await repo.read();
+  expect(upgraded.state).toEqual({...snapshot.state,features:{...old,version:3,badge:version===1}});
+  expect((await repo.days(upgraded,[day.date]))[day.date]).toEqual(day);
+  expect(upgraded.revision).toBe(snapshot.revision+1);
+  expect((await repo.read()).revision).toBe(upgraded.revision);
 });

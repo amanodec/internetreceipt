@@ -2,6 +2,8 @@
 
 **Direction approved. Phases 2, 3 and 4 authorized on 17 December 2026.** The runnable fictional demo is isolated in [prototype/](prototype/README.md). The real private tracker is isolated in [tracker/](tracker/README.md). The Phase 2 exit depends on the checks below. Publication, user studies and broadening to public V1 require separate authorization.
 
+For the two new implementation conversations go to [Expansion delivery](#expansion-delivery). Historical numbered phases describe the baseline project and its release gates. Priority 1 is distinct from Phase 1, and Priority 2 is distinct from Phase 2. Only Priority 1 has implementation authorization.
+
 ## Phase 0 · Approved baseline
 
 [Product](SPEC.md), [design](DESIGN.md), [engineering](ARCHITECTURE.md) and [privacy](PRIVACY.md) share one scope. Defer public name clearance, publisher contact, support address and static policy hosting decisions until required for submission.
@@ -101,6 +103,66 @@ Use clean, separate Chrome profiles and synthetic pages. Verify the production p
 7. **Presentation.** Keyboard-only activation through export and deletion, screen reader, dark and light browser chrome, system changes, reduced motion, increased contrast, 200% zoom and the smallest popup. Inspect all PNG variants offline, including a blocked download. Ensure user-facing failures are actionable.
 8. **Privacy audit.** Inspect network activity attributed to the service worker and every extension page, including first run and failures. Scan production ZIP, storage and messages for remote loading, forbidden fields and artificial secret markers. Check the [submission worksheet](PRIVACY.md#chrome-web-store-submission-worksheet) against the result.
 
-## After V1
+## Expansion delivery
 
-Monthly and annual presentations remain deferred. The separately authorized optional receipt reminder is included in the private V1 build and remains subject to the notification and release gates. Cloud services, accounts, exports to third parties, gamification, blocking, cross-browser ports and other scope expansions remain deferred.
+**18 December 2026 · Priority 1 private implementation in 0.5.5.** The [verification log](tracker/VERIFICATION.md) records actual results. Exit remains open. Priority 2 is still a proposal requiring separate authorization. The historical release gates remain independent.
+
+### Before either conversation
+
+Start at the [repository map](README.md). Inspect status and preserve uncommitted work. Read the named priority, consent and export boundaries, engineering contract, current manifest configuration and [verification log](tracker/VERIFICATION.md). Establish the baseline in a disposable profile. Capture versions, existing failures and the old schema fixtures before changes. In particular, investigate the recorded Chrome foreground uncertainty, missing physical power/lock coverage and fresh notification prompt gap. Do not treat older test counts or a previous version's screenshots as current evidence. Preserve the ordinary receipt and reminder throughout.
+
+Write the worked examples as failing tests first. Record each requirement, automated trace, browser case, expected and observed result, build and outstanding limitation in the verification log **after running it**. A gate requires evidence. An unverified platform behavior stays open even if unit tests pass. Complete independent work and document blocked items without silently substituting a weaker mode.
+
+### Conversation 1 · Priority 1
+
+Deliver all four [core features](PRIORITY-1.md). Recommended engineering order follows the dependencies.
+
+1. **Prove foreground intervention first.** In synthetic disposable Brave and Chrome profiles demonstrate safe tab preservation and return, guard reuse, no background scanning and no feedback loop. Exercise two windows, rapid changes and the gap between a commit and a tab operation. Establish the [enforcement boundary](ARCHITECTURE.md#foreground-interventions) before investing in Strict UI. If network prevention is required, stop that approach for a separate owner decision.
+2. **Shared foundation.** Establish accepted slice output with parity tests, revisioned site policy and decision arbitration, v3 → v4 migration, bounded deadline planner, cleanup, protocol and private annotation model. Separate notification consumers before adding alerts. Preserve existing alarms and consent.
+3. **Time Budgets.** Deliver Overview editing, daily reset, private receipt accounting and Gentle alerts, then Mindful grants and Strict foreground blocking. Validate late thresholds and grant idempotency.
+4. **Intentional Visits.** Reuse the same target validation, decisions, tab bindings and expiry checks. Exercise expiry, quiet returns, custom inputs, skip and simultaneous rules. Verify merged interventions and receipt lines.
+5. **Guess Your Receipt.** Connect all daily entry points and skippable reveal to a frozen snapshot. Extend existing public projection and delivery with a dedicated result mode. Establish reusable testing for new print modes.
+6. **Internet Inflation.** The bounded history projection and disclosure were implemented in 0.5.0. The owner removed the user-facing projection and runtime request in 0.5.1. Retain the calculation and its tests. Finish integrated accessibility, performance, privacy and migration review. Do not implement Focus or its storage early.
+
+**Priority 1 exit**
+
+- [Worked cases](PRIORITY-1.md#acceptance-examples-to-write-first) pass. A single verified site clock drives both rules. Test below, exactly at and above boundaries, valid overshoot, 90/91s gaps, idle audio, blur, lock, skipped choice, cooldown, rule change/removal, restart, DST, midnight and an exclusion during a prompt. Cross-window duplicate responses cannot add a second grant. Historical lines remain stable after edits.
+- Strict prevents continued foreground use on verified supported entries until reset or explicit rule/consent change. Mindful waits for a decision. No lost drafts, closed source tabs, wrong-window activation, helper tab storms, recursive prompts, stale grants or synthetic tab count inflation. Measure and disclose delayed intervention. Failure of the feasibility test blocks this exit.
+- Gentle and reminder opt-ins function independently on fresh grant, previously granted upgrade, dismissal, denial, OS suppression, revocation and either disable order. Confirm generic copy, click destination and cancellation. Verify actual headed prompts and OS behavior where supported.
+- Guess always allows skip, the delta reconciles and the names-free print passes all nine format combinations. Invalidate the guess after deletion. Retain the unit-tested Inflation example, suppression, sample denominator and independent rounding. The removed projection has no open runtime view to invalidate.
+- Shared checks below pass for clean install, baseline upgrades and all options off. Document the reusable interfaces, any departures from the plan and residual risks before handing off.
+
+### Conversation 2 · Priority 2
+
+Start by reconciling Priority 1 evidence and fixing unresolved dependencies before relying on them. Deliver all three [extended features](PRIORITY-2.md).
+
+1. **Focus timer and receipt.** Extend the existing planner, command fences and v4 → v5 sealed state. Implement timer only, breaks, custom and untimed modes, pause, recovery, badge and interval intersections. Prove elapsed time works independently of observation. Resolve sound capability and consent before adding any permission.
+2. **Focus restrictions.** Add a policy input to the same site resolver and reuse its guard. Verify both list modes and their interactions with visits and budgets. Complete the miniature receipt and optional chime.
+3. **Internet Fingerprint.** Quantize weekly aggregates, validate the bounded local renderer and review leakage before enabling the art-only print. Reuse Priority 1's extra print mode testing.
+4. **Time Valuation.** Add optional sealed settings, deterministic money formatting and rounding, private itemization and separately approved hypothetical total. Verify clearing and maximum-value fit. Finish integrated regression and disclosure review.
+
+**Priority 2 exit**
+
+- [Worked cases](PRIORITY-2.md#acceptance-examples-to-write-first) pass. One session survives duplicate starts, worker death, popup closure, lock, inactivity, sleep, app switching, browser restart and midnight. Exactly one receipt per finish, no double credit or catch-up chime. Test no-countdown expiry of retained detail, paused tracking, paused timer, a deadline within a slice, break cancellation, early end, clock faults and recovery.
+- Both restrictions use Priority 1 precedence including allowed sites with budgets, blocked sites with intentions, exclusions and rapid Focus end. No restrictions during a break, timer pause or global stop. Badge and optional audio match the documented support matrix and clear on cancellation/reset. Confirm the visible fallback when audio fails.
+- Fingerprint bins, determinism, inference review, deletion and identical output at fixed bins pass. Valuation is off on every upgrade, uses exact minor-unit arithmetic and never exports an hourly rate. Both additional prints pass all nine combinations each and never leak into another mode.
+- Repeat Priority 1, baseline and shared checks below on the integrated package. Update policy drafts, permissions inventory and evidence only for the build actually delivered. No automatic transition to Phase 5.
+
+### Shared regression and performance gates
+
+| Area | Required evidence for each priority |
+| --- | --- |
+| Build and browser | Follow [tracker scripts](tracker/README.md#build-locally) for typecheck, tests and build. Inspect generated manifest, CSP, worker, asset origins and ZIP. Run current smoke, reminder, favicon, sharing and native support checks as applicable, plus new synthetic cases. Start with Brave/macOS, repeat affected behavior in Chrome. Use separate disposable profiles with worker inspector detached. Record any unresolved [release matrix](#manual-chrome-release-matrix) items separately. |
+| Accounting | Replay identical clock traces with features off and on and identical foreground inputs. Require equal base totals, quarter coverage, visits, tab counts, archive and personalities. Separately account for real focus changes caused by the guard. Property-test randomized duplicate/out-of-order callbacks, failed samples, deadline ties and replacement tabs. No duration appears twice. |
+| Storage and recovery | Upgrade encrypted v1/v2/v3 fixtures and, for Priority 2, v4. Exercise off, paused, active and reminder-enabled profiles. Kill between writes and effects. Verify all-or-nothing revision, lost-key recovery, stale messages, unknown schemas, downgrade refusal, quota exhaustion, retention shortening, deletion while editing and reset twice. No orphaned restrictions, timers, cached data or pending transfers. |
+| Privacy | Compare actual install/upgrade warnings, OS events, raw stores, worker messages, routes, alarms, logs, network and DNS against the no-feature build with synthetic canaries. No remote calls, background address inspection or new summary fields. Test every opt-in withdrawal. Reconcile [future disclosures](PRIVACY.md#expansion-privacy-review). |
+| UI and export | Inspect actual toolbar and full pages at wide and narrow sizes, all themes, keyboard, screen reader, reduced motion and 200% zoom. Rerun the original 63-print matrix plus nine per new mode (72 in Priority 1, 90 cumulative in Priority 2). Verify bitmap, text equivalent, metadata, generic names, exact preview bytes, supported/cancelled/unsupported native paths, revoked approval and invalidation during encode. Never send to a destination. |
+| Performance | Meet the [existing targets](#proposed-engineering-budgets) with features off and on. At maximum retained load, benchmark 500 rules and rapid switching. Target p95 ≤500 ms from a stable verified decision to visible slip on a warm reference machine. Report threshold-to-detection delay separately, including overshoot. Measure timer drift on timely and intentionally delayed wakes. No worker polling, per-site alarms, history reads per checkpoint or unbounded render loops. Keep projection reads to at most 14 dates and art to one week. Compare wake counts, package growth and memory over a quiet hour and a busy hour. |
+
+### Decisions to verify and exclusions
+
+The owner should review foreground-only Strict semantics if stronger blocking is expected, the proposed five-minute return window and Inflation sample rule, the badge and chime visibility tradeoffs, fingerprint disclosure risk and single-purpose fit. These are testable choices or decision gates. Never infer approval to introduce broader host access, a new permission or a new data purpose from a technical limitation.
+
+Deferred beyond both conversations are advanced Focus presets, automatic cycles, device-wide or tamper-resistant blocking, background media control, content classification, productivity scoring, annual/monthly historical recaps, persistent guess or session archives, social posting, leaderboards, streaks, hosted links, accounts, sync, telemetry, sale of data, paid AI, external services and browser ports. Preserve the existing deliberate local PNG handoff. No release, external communication or participant evaluation without separate authorization.
+
+**Future commercial consideration only.** InternetReceipt Plus at an illustrative one-time US$1.99 is an unvalidated option. No pricing or feature split has been decided. Keep feature modules and projection interfaces cohesive for engineering reasons. Do not add entitlement fields, restricted modes, trials, payment or licensing infrastructure, purchase prompts or account requirements. Any future proposal needs independent product, privacy and distribution review. Current testing and both priorities remain free.

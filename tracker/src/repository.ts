@@ -1,3 +1,4 @@
+import { modes, validMinutes, MINUTE } from './policy';
 import { canonicalSite, RULES } from './site';
 import { addDates, initial, prune, total, type Day, type Days, type State } from './core';
 import { summarize, type DailySummary } from './summary';
@@ -19,10 +20,46 @@ function keys(value:Record<string,unknown>,expected:string){
   return Object.keys(value).sort().join(' ')===expected.split(' ').sort().join(' ');
 }
 const schema2Keys='schema rules consent status zone idle audio exclusions version generation nonce watermark cursor recent refs retention archiveStart summaryRefs theme voice siteHumor';
+export function validFeatures(f:unknown,excluded:string[]){
+  if(!record(f)||!keys(f,'version guess alerts badge date rules pending helpers')||f.version!==2||
+    typeof f.guess!=='boolean'||typeof f.alerts!=='boolean'||typeof f.badge!=='boolean'||!(f.date===null||date(f.date))||
+    !record(f.rules)||Object.keys(f.rules).length>500||!record(f.helpers)||Object.keys(f.helpers).length>500||
+    !Object.entries(f.helpers).every(([w,t])=>/^\d+$/.test(w)&&integer(t)))return false;
+  let gentle=false;
+  for(const [k,r] of Object.entries(f.rules)){
+    if(!site(k)||excluded.includes(k)||!record(r)||!keys(r,'revision minutes mode ask limit noticed choice')||
+      !integer(r.revision)||!r.revision||!validMinutes(r.minutes,0)||!modes.some(m=>m===r.mode)||
+      typeof r.ask!=='boolean'||!(r.ask||r.minutes)||typeof r.noticed!=='boolean'||!integer(r.limit)||
+      r.limit<r.minutes*MINUTE||(r.mode!=='Mindful'||!r.minutes)&&r.limit!==r.minutes*MINUTE)return false;
+    gentle ||= !!r.minutes&&r.mode==='Gentle';
+    const c=r.choice;
+    if(c!==null&&(!r.ask||!record(c)||!keys(c,'start duration last')||!integer(c.start)||!integer(c.last)||
+      !integer(c.duration)||!validMinutes(c.duration/MINUTE,0)))return false;
+  }
+  if(f.alerts&&!gentle)return false;
+  const b=f.pending;
+  if(b===null)return true;
+  if(!record(b)||!keys(b,'document id key window source revision action inline')||!(b.document===null||typeof b.document==='string'&&/^[a-f0-9-]{32,36}$/i.test(b.document))||!uuid(b.id)||!site(b.key)||
+    !integer(b.window)||!integer(b.source)||typeof b.inline!=='boolean'||!['Strict','Mindful','entry','expiry'].some(a=>a===b.action))return false;
+  const r=f.rules[b.key];
+  return record(r)&&r.revision===b.revision;
+}
+function validNotes(d:Record<string,unknown>){
+  if(typeof d.mixed!=='boolean'||!record(d.notes)||!record(d.sites))return false;
+  for(const [k,n] of Object.entries(d.notes)){
+    const item=d.sites[k];
+    if(!record(item)||!record(n)||!keys(n,'frozen base evaluated changed reached grants used renewals added')||
+      typeof n.frozen!=='boolean'||typeof n.changed!=='boolean'||typeof n.reached!=='boolean'||!integer(n.base)||!validMinutes(n.base/MINUTE,0)||
+      !integer(n.evaluated)||n.evaluated>Number(item.ms)||!integer(n.grants)||!integer(n.used)||
+      n.used>n.grants*5*MINUTE||n.used>n.evaluated||!integer(n.renewals)||!integer(n.added)||
+      n.added%MINUTE||n.added<n.renewals*MINUTE||n.added>n.renewals*1440*MINUTE)return false;
+  }
+  return true;
+}
 function validState(s:unknown):s is State{
-  if(!record(s)||!keys(s,schema2Keys+' reminder'))return false;
+  if(!record(s)||!keys(s,schema2Keys+' reminder features'))return false;
   if(!record(s.reminder)||!keys(s.reminder,'enabled minute lastDate')||typeof s.reminder.enabled!=='boolean'||!integer(s.reminder.minute)||s.reminder.minute>=1440||!(s.reminder.lastDate===null||date(s.reminder.lastDate)))return false;
-  if(s.schema!==3||![7,30,90,365].includes(s.retention as number)||
+  if(s.schema!==4||![7,30,90,365].includes(s.retention as number)||
     !(s.archiveStart===null||date(s.archiveStart))||!record(s.summaryRefs)||Object.keys(s.summaryRefs).length>400||
     !Object.entries(s.summaryRefs).every(([d,id])=>date(d)&&typeof s.archiveStart==='string'&&d>=s.archiveStart&&uuid(id))||
     !['system','light','dark'].includes(s.theme as string)||!['funny','wholesome','minimal','off'].includes(s.voice as string)||typeof s.siteHumor!=='boolean'||s.rules!==RULES||![0,1].includes(s.consent as number)||
@@ -34,6 +71,10 @@ function validState(s:unknown):s is State{
     !Object.entries(s.refs).every(([d,id])=>date(d)&&uuid(id))||
     !Array.isArray(s.recent)||s.recent.length>4096||!s.recent.every(e=>record(e)&&keys(e,'key at')&&typeof e.key==='string'&&/^(open|close):\d+$/.test(e.key)&&integer(e.at)))return false;
   try{new Intl.DateTimeFormat('en',{timeZone:s.zone});}catch{return false;}
+  if(!validFeatures(s.features,s.exclusions))return false;
+  const f=s.features as State['features'];
+  if(s.status!=='on'&&(f.pending||Object.values(f.rules).some(rule=>rule.choice)))return false;
+  if(!s.consent&&(f.guess||f.alerts||f.badge||Object.keys(f.rules).length))return false;
   const c=s.cursor;
   if(c===null)return true;
   if(s.status!=='on'||!record(c)||!keys(c,'end candidate mode soundSince date stretch visited coverageStart')||
@@ -44,7 +85,8 @@ function validState(s:unknown):s is State{
   return a===null?c.mode==='none':record(a)&&keys(a,'site tab window sound')&&site(a.site)&&integer(a.tab)&&integer(a.window)&&typeof a.sound==='boolean';
 }
 export function validDay(value:unknown,expected:string):value is Day{
-  if(!record(value)||!keys(value,'date version sites buckets coverage opens closes audio longest partial cutoff')||
+  const base='date version sites buckets coverage opens closes audio longest partial cutoff';
+  if(!record(value)||!(keys(value,base)||keys(value,base+' mixed')&&typeof value.mixed==='boolean'||keys(value,base+' mixed notes')&&validNotes(value))||
     value.date!==expected||!date(value.date)||!integer(value.version)||!record(value.sites)||
     !Object.entries(value.sites).every(([k,s])=>site(k)&&record(s)&&keys(s,'ms visits')&&integer(s.ms)&&s.ms>0&&integer(s.visits)&&s.visits>0)||
     !Array.isArray(value.buckets)||value.buckets.length!==96||!value.buckets.every(integer)||
@@ -110,16 +152,27 @@ export class Repository {
     let state=await unseal(key,'control',control);
     const legacy=record(state)&&state.schema===1&&keys(state,'schema rules consent status zone idle audio exclusions version generation nonce watermark cursor recent refs');
     const beforeReminder=record(state)&&state.schema===2&&keys(state,schema2Keys);
-    if(legacy)state={...initial(),...state as object,schema:3,voice:'off',siteHumor:false};
-    else if(beforeReminder)state={...state as object,schema:3,reminder:initial().reminder};
+    const prior=record(state)&&state.schema===3&&keys(state,schema2Keys+' reminder');
+    if(legacy)state={...initial(),...state as object,schema:4,voice:'off',siteHumor:false};
+    else if(beforeReminder)state={...state as object,schema:4,features:initial().features,reminder:initial().reminder};
+    else if(prior)state={...state as object,schema:4,features:initial().features};
+    const priorFeatures=record(state)&&state.schema===4&&record(state.features)&&state.features.version===1&&
+      keys(state.features,'version guess alerts date rules pending helpers');
+    if(priorFeatures&&record(state)&&record(state.features))state={...state,features:{...state.features,version:2,badge:false}};
     if(!validState(state))throw Error('Unsupported or invalid control');
+    // Users without a previous badge setting receive the new default after tracking consent.
+    // Feature version two already has a saved choice and is left untouched.
+    if(legacy||beforeReminder||prior||priorFeatures)state.features.badge=state.consent===1;
     const snapshot={revision:meta.revision,key,state};
-    if(legacy){
+    if(legacy||beforeReminder||prior){
       const days=state.cursor?await this.days(snapshot,[state.cursor.date]):{};
       for(const day of Object.values(days))day.partial=true;
       state.cursor=null;state.recent=[];state.generation++;
       await this.commit(snapshot,days,[]);
-    }else if(beforeReminder)await this.commit(snapshot,{},[]);
+    }else if(priorFeatures){
+      // Adding a presentation preference does not change the accounting cursor.
+      await this.commit(snapshot,{},[]);
+    }
     return snapshot;
   }
   async days(snapshot:Snapshot,dates:string[]):Promise<Days>{
@@ -133,6 +186,7 @@ export class Repository {
     await Promise.all(ids.map(async(d,i)=>{
       const value=await unseal(snapshot.key,'day:'+snapshot.state.refs[d],records[i] as Sealed);
       if(!validDay(value,d))throw Error('Invalid day');
+      value.mixed??=value.partial||!value.coverage.every(Boolean);
       result[d]=value;
     }));
     return result;

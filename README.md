@@ -1,0 +1,27 @@
+# InternetReceipt
+
+**Your internet, itemized.** A private, offline desktop Chromium extension. Open a receipt to see where your estimated browsing time went, meet an illustrated personality and decide what, if anything, to share.
+
+## What exists
+
+- [Private tracker](tracker/README.md) · 0.5.5, under controlled testing. Includes optional site rules, Guess Your Receipt and a cumulative current-site toolbar badge. Real opt-in measurement, day and week views, personal receipts, Weekly Wrapped, local PNG editor, native share where supported, optional daily reminder. Start here for setup and scripts. Use disposable profiles and synthetic activity, Brave on macOS first.
+- [Verification log](tracker/VERIFICATION.md) · dated evidence by build. Read the remaining gates as well as the latest entry. Short smoke runs do not establish long-run accuracy.
+- [Fictional prototype](prototype/README.md) · separate permission-free design reference. Never import its example activity into the real product.
+
+## Where decisions live
+
+| Question | Authoritative document |
+| --- | --- |
+| What work is authorized? | [Contributor instructions](AGENTS.md) and the latest explicit owner request |
+| What counts, what is earned and why does this product exist? | [Product specification](SPEC.md) |
+| What should each expansion feature do? | [Priority 1](PRIORITY-1.md) and [Priority 2](PRIORITY-2.md), including worked acceptance cases |
+| How should it look and behave with assistive technology? | [Design](DESIGN.md) |
+| How should it survive suspension, concurrency and migration? | [Architecture](ARCHITECTURE.md) |
+| What may be processed, retained, disclosed or shared? | [Privacy](PRIVACY.md). The future review is separate from the baseline policy draft. |
+| What comes first and what constitutes completion? | [Roadmap](ROADMAP.md#expansion-delivery) |
+
+## Handoff
+
+The owner authorized [Priority 1](PRIORITY-1.md) for the private tracker. The code is in 0.5.5. The owner removed the Internet Inflation surface in the polish pass. Its calculation remains covered by unit tests. The [verification log](tracker/VERIFICATION.md) distinguishes automated evidence from outstanding exit gates. The [Priority 2](PRIORITY-2.md) specification remains inactive. Review changes to permissions, data use or product guarantees with the owner before expanding scope.
+
+Keep the receipt useful with every new option off. Never require a website rule, timer, guess, account or payment to see it. No ordinary-profile installation, external delivery, study or release is authorized here.

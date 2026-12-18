@@ -13,8 +13,8 @@ export function ReminderSettings({enabled,minute,available,paused,zone,busy,chan
   const [time,setTime]=useState(timeValue(minute));
   useEffect(()=>setTime(timeValue(minute)),[minute]);
   const selected=parseTime(time),changed=selected!==null&&selected!==minute;
-  return <section className="stack reminder-settings">
-    <h2>Receipt reminder</h2>
+  return <section className="settings-group stack reminder-settings">
+    <h3>Receipt reminder</h3>
     <p>A quiet daily reminder to check your receipt at the time you choose. The notification contains no website names or statistics.</p>
     <label className="label reminder-time">Reminder time<input type="time" value={time} onChange={event=>setTime(event.target.value)} disabled={busy} required/></label>
     <p className="quiet small">Reporting time zone {zone}. Reminders are sent only on days with recorded browsing time, while tracking is on.</p>

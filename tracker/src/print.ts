@@ -90,7 +90,21 @@ export async function renderPrint(model:PublicPrint,style:PrintStyle,ratio:Ratio
     }
     if(current)lines.push(current);return lines;
   };
-  if(model.mode==='personality'){
+  if(model.mode==='guess'){
+    wordmark(top+55);ruleAt(top+90);
+    center(style==='terminal'?'[ GUESS YOUR RECEIPT ]':'Guess Your Receipt',top+175,52,600);
+    const start=top+(model.character?248:Math.floor((bottom-top)*.38));
+    row('My guess',duration(model.guess),start);
+    row('Estimated time'+(model.ongoing?' so far':''),duration(model.total),start+64);
+    ruleAt(start+106);
+    const {ms,direction}=model.difference;
+    const label=ms?duration(ms)+' '+direction:'Same time';
+    const width=measure(label,64,600)+32;
+    ctx.fillStyle=accent;ctx.fillRect((w-width)/2,start+147,width,90);
+    center(label,start+215,64,600,'#171717');
+    if(model.character)await drawArt(model.character,150,start+270,780,bottom-start-380);
+    ruleAt(bottom-68);center('Your internet, itemized.',bottom-16,32);
+  }else if(model.mode==='personality'){
     const character=characters[model.character];
     wordmark(top+57);ruleAt(top+85);
     const titleY=bottom-90,artTop=top+115;

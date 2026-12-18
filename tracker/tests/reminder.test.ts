@@ -89,3 +89,21 @@ it('skips stale alarms, missing activity and deletion racing with notification p
   const erase=c.command({kind:'delete',date});release();await notify;await erase;
   expect(reminder.notifications).toBe(0);
 });
+
+it.each([true,false])('keeps independent notification consumers, reminder first disable %s',async first=>{
+  const {repo,reminder,coordinator:c,date,opened}=await setup();
+  const generation=(await repo.read()).state.generation;
+  const rule={kind:'rule',key:'example.com',mode:'Gentle',minutes:1,date,generation,confirm:false,ask:false} as const;
+  expect((await c.command(rule)).ok).toBe(false);
+  expect((await c.command({...rule,confirm:true})).ok).toBe(true);
+  expect((await repo.read()).state.features.rules[rule.key]?.noticed).toBe(true);
+  expect((await c.command({kind:'alerts',enabled:true})).ok).toBe(false);
+  reminder.permission=true;
+  await c.command({kind:'reminder',enabled:true,minute:1320});
+  await c.command({kind:'alerts',enabled:true});
+  await c.gentleClicked();expect(opened).toEqual(['overview']);
+  const off=()=>c.command({kind:'reminder',enabled:false,minute:1320});
+  const remove=async()=>c.command({...rule,generation:(await repo.read()).state.generation,minutes:0});
+  await (first?off():remove());expect(reminder.permission).toBe(true);
+  await (first?remove():off());expect(reminder.permission).toBe(false);
+});

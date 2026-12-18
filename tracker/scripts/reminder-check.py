@@ -39,7 +39,7 @@ with TemporaryDirectory(prefix='internetreceipt-reminder-') as temp, sync_playwr
         page.get_by_role('button',name='Start tracking',exact=True).click();page.get_by_role('button',name='Pause',exact=True).click();page.get_by_role('button',name='Resume',exact=True).wait_for()
         assert report()['reminderMinute']==1320 and not report()['reminderEnabled']
         page.evaluate(SEED);page.get_by_role('button',name='Resume',exact=True).click();page.get_by_role('button',name='Pause',exact=True).wait_for()
-        page.get_by_role('button',name='Settings',exact=True).click();page.get_by_role('heading',name='Receipt reminder').wait_for()
+        page.get_by_role('button',name='Settings',exact=True).click();page.get_by_role('button',name='Receipts & reminders',exact=True).click();page.get_by_role('heading',name='Receipt reminder').wait_for()
         assert page.locator('input[type=time]').input_value()=='22:00'
         page.locator('input[type=time]').fill('21:45');page.get_by_role('button',name='Save time').click()
         assert poll(lambda: report()['reminderMinute']==1305)

@@ -12,7 +12,7 @@ The built extension is in `prototype/dist/`. It works offline and requires no pe
 4. Open **View receipt** for the full private sample. The receipt and personality options open the share editor. Use Overview or Weekly Wrapped to review the other surfaces.
 5. To see the welcome page, click the wordmark or open the extension's Options from the extension management page.
 
-Use a separate browser profile if you prefer to keep the demo out of your everyday environment. To remove it, select Remove in the browser's Extensions page. Saved samples remain in your download folder. The recorded automated review was performed in Chrome for Testing. Brave is the first planned test browser for the private tracker.
+Use a separate browser profile if you prefer to keep the demo out of your everyday environment. To remove it, select Remove in the browser's Extensions page. Saved samples remain in your download folder. The recorded automated review was performed in Chrome for Testing. The private tracker’s [Brave results](../tracker/VERIFICATION.md) are separate from this demo.
 
 ## Build and check locally
 
@@ -25,7 +25,7 @@ npm test
 npm run build
 ```
 
-The toolchain was assembled from already-installed local packages because registry access was blocked in this session. The local dependencies are present for the commands above. On another machine, use `npm ci` to provision the pinned dependencies when registry access is available. This isolated demo uses React, strict TypeScript and esbuild with a minimal MV3 manifest. The planned WXT build remains deferred until its dependencies can be provisioned.
+The toolchain was assembled from already-installed local packages because registry access was blocked in this session. The local dependencies are present for the commands above. On another machine, use `npm ci` to provision the pinned dependencies when registry access is available. This isolated demo uses React, strict TypeScript and esbuild with a minimal MV3 manifest. The separate [private tracker](../tracker/README.md) now uses WXT. Keep both planned [expansion priorities](../ROADMAP.md#expansion-delivery) in that tracker. This demo remains an independent fictional reference.
 
 The bundled Geist font files and notices are local. The eight stamp illustrations are extracted from the approved fictional character sheet, with paper, reverse and green variants. The currently earned example in both fixtures is The Tab Collector. The other character artwork is available as local assets for future review. The popup uses monograms.
 
