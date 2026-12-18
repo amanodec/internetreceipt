@@ -9,11 +9,11 @@ export type Rule=Config & {revision:number;limit:number;noticed:boolean;choice:C
 export type Action='Strict'|'Mindful'|'entry'|'expiry';
 export type Binding={document:string|null;id:string;key:string;window:number;source:number;revision:number;action:Action;inline:boolean};
 export type Features={
-  version:2;guess:boolean;alerts:boolean;badge:boolean;date:string|null;rules:Record<string,Rule>;
+  version:4;alerts:boolean;badge:boolean;reminderPending:string|null;legacyReminderCleanup:boolean;date:string|null;rules:Record<string,Rule>;
   pending:Binding|null;helpers:Record<string,number>;
 };
 export type Note={frozen:boolean;base:number;evaluated:number;changed:boolean;reached:boolean;grants:number;used:number;renewals:number;added:number};
-export const defaults=():Features=>({version:2,guess:false,alerts:false,badge:false,date:null,rules:{},pending:null,helpers:{}});
+export const defaults=():Features=>({version:4,alerts:false,badge:false,reminderPending:null,legacyReminderCleanup:false,date:null,rules:{},pending:null,helpers:{}});
 export const validMinutes=(n:unknown,min=1):n is number=>Number.isInteger(n)&&Number(n)>=min&&Number(n)<=1440;
 export const hasGentle=(f:Features)=>Object.values(f.rules).some(r=>r.minutes&&r.mode==='Gentle');
 

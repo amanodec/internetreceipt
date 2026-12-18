@@ -103,6 +103,7 @@ export function prune(state:State,today:string){
   const deleted:string[]=[];
   for(const [date,id] of Object.entries(state.refs)) if(date<first){
     deleted.push(id); delete state.refs[date];
+    if(state.features.reminderPending===date)state.features.reminderPending=null;
   }
   return deleted;
 }

@@ -1,8 +1,3 @@
-export function difference(recorded:number,minutes:number){
-  const delta=recorded-minutes*60000;
-  return {ms:Math.abs(delta),direction:delta>0?'more':delta<0?'less':'same'} as const;
-}
-
 import {addDates,offsetChanges,total,type Day} from './core';
 
 export function inflation(days:Day[],today:string,zone:string,version:number,excluded:string[],site?:string){

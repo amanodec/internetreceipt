@@ -6,11 +6,11 @@ import { Chromium, CHECKPOINT, MAINTENANCE } from '../src/browser';
 import { Coordinator } from '../src/coordinator';
 import { Repository } from '../src/repository';
 import { validCommand } from '../src/protocol';
-import { ChromeReminder, REMINDER_ALARM, REMINDER_NOTIFICATION } from '../src/reminder';
+import { ChromeReminder, REMINDER_ALARM } from '../src/reminder';
 
 export default defineBackground(() => {
   const port=new Chromium();
-  const coordinator:Coordinator=new Coordinator(new Repository(),port,life=>port.regularTab(life.window,life.tab,life.incognito,life.event==='open'),page=>port.open(page),new ChromeReminder(),new ChromeGuard(idle=>port.sample(idle)),new ToolbarBadge(port,new ChromeBadge(),()=>coordinator.recoverBadge()));
+  const coordinator:Coordinator=new Coordinator(new Repository(),port,life=>port.regularTab(life.window,life.tab,life.incognito,life.event==='open'),page=>port.open(page),new ChromeReminder(idle=>port.sample(idle)),new ChromeGuard(idle=>port.sample(idle)),new ToolbarBadge(port,new ChromeBadge(),()=>coordinator.recoverBadge()));
   const refresh=():void=>{void coordinator.event({kind:'refresh'});};
   chrome.runtime.onInstalled.addListener(details=>{
     refresh();
@@ -23,13 +23,13 @@ export default defineBackground(() => {
     if(alarm.name===MAINTENANCE)void coordinator.maintenance();
     if(alarm.name===REMINDER_ALARM)void coordinator.reminderAlarm(alarm.scheduledTime);
   });
-  const clickReminder=(id:string)=>{if(id===GENTLE)void coordinator.gentleClicked();if(id===REMINDER_NOTIFICATION)void coordinator.reminderClicked();};
+  const clickReminder=(id:string)=>{if(id===GENTLE)void coordinator.gentleClicked();};
   const registerNotificationClick=()=>{
     if(chrome.notifications?.onClicked&&!chrome.notifications.onClicked.hasListener(clickReminder))chrome.notifications.onClicked.addListener(clickReminder);
   };
   registerNotificationClick();
   chrome.permissions.onAdded.addListener(permissions=>{if(permissions.permissions?.includes('notifications'))registerNotificationClick();});
-  chrome.permissions.onRemoved.addListener(permissions=>{if(permissions.permissions?.includes('notifications'))void coordinator.reminderPermissionLost();});
+  chrome.permissions.onRemoved.addListener(permissions=>{if(permissions.permissions?.includes('notifications'))void coordinator.gentlePermissionLost();});
   chrome.tabs.onActivated.addListener(({windowId,tabId})=>{void coordinator.event({kind:'activate',window:windowId,tab:tabId});});
   chrome.tabs.onUpdated.addListener((id,change)=>{
     if(['url','status','discarded','audible','mutedInfo'].some(key=>Object.hasOwn(change,key)))void coordinator.event({kind:'tab',tab:id},undefined,undefined,undefined,Object.hasOwn(change,'url')||change.status==='loading'?id:undefined);
@@ -58,7 +58,7 @@ export default defineBackground(() => {
     const slip=sender.url===chrome.runtime.getURL(route);
     const allowed=sender.id===chrome.runtime.id&&(sender.frameId===0||sender.frameId===undefined)&&
       sender.origin===chrome.runtime.getURL('').replace(/\/$/,'')&&
-      (slip||[chrome.runtime.getURL('options.html#guess'),chrome.runtime.getURL('options.html#direct'),chrome.runtime.getURL('options.html#sites'),chrome.runtime.getURL('popup.html'),chrome.runtime.getURL('options.html'),chrome.runtime.getURL('options.html#settings'),chrome.runtime.getURL('options.html#overview'),chrome.runtime.getURL('options.html#receipt'),chrome.runtime.getURL('options.html#weekly')].includes(sender.url??''));
+      (slip||[chrome.runtime.getURL('options.html#guess'),chrome.runtime.getURL('options.html#direct'),chrome.runtime.getURL('options.html#sites'),chrome.runtime.getURL('popup.html'),chrome.runtime.getURL('options.html'),chrome.runtime.getURL('options.html#settings'),chrome.runtime.getURL('options.html#overview'),chrome.runtime.getURL('options.html#receipt'),chrome.runtime.getURL('options.html#reminder'),chrome.runtime.getURL('options.html#weekly')].includes(sender.url??''));
     if(!allowed||!validCommand(message))return false;
     if(slip!==(message.kind==='slip'||message.kind==='answer'))return false;
     const popup=sender.url===chrome.runtime.getURL('popup.html');

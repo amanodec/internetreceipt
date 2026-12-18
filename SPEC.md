@@ -10,10 +10,10 @@ Curiosity brings someone to the first receipt. A useful answer and the choice to
 
 | Expansion scope | Relationship to the receipt |
 | --- | --- |
-| [Priority 1 · Core expansion](PRIORITY-1.md) | Time Budgets and Intentional Visits add private site annotations. Guess Your Receipt offers a skippable reveal and a dedicated print. Internet Inflation’s scenario calculation remains tested; its interface was removed in 0.5.1 at the owner’s request. |
+| [Priority 1 · Core expansion](PRIORITY-1.md) | Time Budgets and Intentional Visits add private site annotations. Guess Your Receipt was removed in 0.5.6. Internet Inflation’s scenario calculation remains tested; its interface was removed in 0.5.1 at the owner’s request. |
 | [Priority 2 · Extended experience](PRIORITY-2.md) | Focus Sessions reuse site interventions and end in a small private slip. Internet Fingerprint turns a week into local artwork. Time Valuation optionally interprets the receipt at a user-chosen rate. |
 
-Priority 1 is implemented for private validation in 0.5.5, with the owner-requested removal of the Inflation surface. Priority 2 remains a proposal. The owner also authorized a current-site cumulative toolbar duration enabled by default after tracking consent, with an off switch, based on the same browsing estimate. The rest of this document defines the baseline. See the [roadmap](ROADMAP.md#expansion-delivery) for open gates and the [verification log](tracker/VERIFICATION.md) for evidence.
+Priority 1 is implemented for private validation in 0.5.7, with the owner-requested removal of guessing and the Inflation surface. Priority 2 remains a proposal. The owner also authorized a current-site cumulative toolbar duration enabled by default after tracking consent, with an off switch, based on the same browsing estimate. The rest of this document defines the baseline. See the [roadmap](ROADMAP.md#expansion-delivery) for open gates and the [verification log](tracker/VERIFICATION.md) for evidence.
 
 ### Measurement vocabulary across both priorities
 
@@ -23,11 +23,11 @@ Priority 1 is implemented for private validation in 0.5.5, with the owner-reques
 | Recorded site time | The subset assigned to one grouped key. All keys sum to browsing time. Site budgets and intention timers consume this quantity only. |
 | Allowance | A user choice measured in minutes. Report grants and actual use separately. Never enter an allowance in the time total. |
 | Elapsed session time | Running wall time chosen for Focus, independent of tab, device activity and recording. Recorded session browsing is the intersection with accepted intervals. |
-| Interpretations | Guesses are user estimates, projections are conditional arithmetic, artwork is a coarse encoding and money is hypothetical. None changes time, coverage, visits, comparisons or earned personalities. |
+| Interpretations | Projections are conditional arithmetic, artwork is a coarse encoding and money is hypothetical. None changes time, coverage, visits, comparisons or earned personalities. |
 
 ## Product boundaries
 
-- Baseline and private testing remain free, offline, one profile on one device. No account, backend, AI service, ads, tracking scripts, product telemetry, sync, external assets, content scripts, history import or incognito. An optional, user-enabled daily receipt reminder is the only notification. No blocking, streaks, rewards for volume or social graph. Never infer human attention, intent, identity or productivity.
+- Baseline and private testing remain free, offline, one profile on one device. No account, backend, AI service, ads, tracking scripts, product telemetry, sync, external assets, content scripts, history import or incognito. The optional daily receipt reminder appears in the toolbar. Gentle website alerts independently offer optional system notifications. No blocking, streaks, rewards for volume or social graph. Never infer human attention, intent, identity or productivity.
 - One toolbar popup and one extension-owned page with welcome, overview, private receipt, sharing, Weekly Wrapped and settings. Keep the controls quiet and make original illustrated characters central to the brand. See [design](DESIGN.md).
 - [Architecture](ARCHITECTURE.md) defines estimates and storage. [Privacy](PRIVACY.md) defines consent and disclosure. The approved defaults are measurement hypotheses pending real Brave and Chrome tests. No adoption, compliance or accuracy claims follow from this plan.
 
@@ -94,7 +94,7 @@ Use four manually navigable scenes for a completed Monday–Sunday period with a
 
 ## Retention and discovery hypotheses
 
-Daily comparison is a central return reason. The owner wants to understand where browsing time goes and check the day's receipt in the evening. The user authorized an opt-in daily receipt reminder with a default time of 22:00 in the fixed reporting zone. In Settings the person can enable notifications on a deliberate action, change the time, or disable the reminder. Use the generic copy “Your internet receipt is ready.” Send at most once per reporting date when positive browsing time exists and tracking is on. Pause suspends the reminder, resume restores an enabled choice, and disable or reset cancels it and removes the optional permission. Skip a missed or materially delayed reminder. Clicking opens the private receipt. No usage details appear in the notification.
+Daily comparison is a central return reason. The owner wants to understand where browsing time goes and check the day's receipt in the evening. The user authorized an opt-in daily receipt reminder with a default time of 22:00 in the fixed reporting zone. In Settings the person can enable the toolbar reminder, change the time, or disable it. At most once per reporting date with positive recorded browsing time while tracking is on, mark the toolbar icon with a coral dot. If an active regular website and foreground window can be verified and there is no pending site intervention, attempt to open the native toolbar popup once. Use the generic invitation “Your daily receipt is ready.” Website details require a deliberate Show today’s summary or View receipt action. The dot remains when the popup is dismissed, the browser is in the background or automatic opening fails, until the reminded date is viewed or superseded by the next eligible reminder. View receipt opens that private daily receipt. Pause, disable, a changed time, deletion of the reminded date, retention expiry and reset cancel the pending nudge. Resume restores an enabled choice. Missed or materially delayed reminders are skipped. The reminder uses no system notification permission.
 
 Day 1 provides curiosity and a real first line. Day 2 offers yesterday and a comparable window. Day 7 or the first eligible Monday brings a story. Day 30 and 90 add context through existing history and comparison controls. The optional archive can support later annual trends, never exact annual sites or annual unique counts after detail expires.
 

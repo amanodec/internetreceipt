@@ -1,8 +1,8 @@
 import { addDates, dateAt, localMinuteEpoch } from './core';
+import type { Sample } from './browser';
 
 export const GENTLE='gentle-budget';
 export const REMINDER_ALARM='receipt-reminder';
-export const REMINDER_NOTIFICATION='receipt-reminder';
 export const REMINDER_LATE_LIMIT=15*60000;
 export const validReminderMinute=(minute:unknown):minute is number=>Number.isInteger(minute)&&Number(minute)>=0&&Number(minute)<1440;
 export const reminderAt=localMinuteEpoch;
@@ -22,12 +22,15 @@ export interface ReminderPort {
   allowed():Promise<boolean>;
   schedule(when:number|null,preserveDue?:number):Promise<void>;
   gentle?(show:boolean):Promise<void>;
-  notify():Promise<void>;
-  clear():Promise<void>;
+  indicator(show:boolean):Promise<void>;
+  openPopup(idle:number,current:()=>boolean):Promise<void>;
+  clearLegacy?():Promise<void>;
   revoke():Promise<void>;
 }
 
 export class ChromeReminder implements ReminderPort {
+  private shown:boolean|undefined;
+  constructor(private sample:(idle:number)=>Promise<Sample>){}
   async allowed(){
     try{
       return await chrome.permissions.contains({permissions:['notifications']})&&
@@ -43,17 +46,27 @@ export class ChromeReminder implements ReminderPort {
     if(show)await chrome.notifications.create(GENTLE,{type:'basic',title:'InternetReceipt',message:'A time budget has been reached.',iconUrl:chrome.runtime.getURL('assets/icon-128.png'),silent:true});
     else if(chrome.notifications?.clear)await chrome.notifications.clear(GENTLE);
   }
-  async notify(){
-    await chrome.notifications.create(REMINDER_NOTIFICATION,{
-      type:'basic',title:'InternetReceipt',message:'Your internet receipt is ready.',
-      iconUrl:chrome.runtime.getURL('assets/icon-128.png'),silent:true,
-    });
+  async indicator(show:boolean){
+    if(this.shown===show)return;
+    const path=Object.fromEntries([16,32,48,128].map(size=>[size,`assets/icon-${show?'reminder-':''}${size}.png`]));
+    await chrome.action.setIcon({path});
+    await chrome.action.setTitle({title:show?'InternetReceipt · Daily receipt ready':'InternetReceipt'});
+    this.shown=show;
+  }
+  async openPopup(idle:number,current:()=>boolean){
+    if(typeof chrome.action.openPopup!=='function'||!current())return;
+    // Never select a window or move a tab. Only a freshly verified active website
+    // may receive an automatic popup; the durable indicator is the fallback.
+    const contexts=await chrome.runtime.getContexts({contextTypes:[chrome.runtime.ContextType.POPUP]});
+    if(contexts.length||!current())return;
+    const sample=await this.sample(idle);
+    if(sample.idle==='active'&&sample.candidate&&current())await chrome.action.openPopup({windowId:sample.candidate.window});
   }
   async revoke(){
-    if(await chrome.permissions.contains({permissions:['notifications']}))await chrome.permissions.remove({permissions:['notifications']});
+    if(await chrome.permissions.contains({permissions:['notifications']})&&!await chrome.permissions.remove({permissions:['notifications']}))throw Error('Notification grant could not be removed');
   }
-  async clear(){
+  async clearLegacy(){
     if(await chrome.permissions.contains({permissions:['notifications']})&&chrome.notifications?.clear)
-      await chrome.notifications.clear(REMINDER_NOTIFICATION);
+      await chrome.notifications.clear(REMINDER_ALARM);
   }
 }

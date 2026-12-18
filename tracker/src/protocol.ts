@@ -9,19 +9,20 @@ import type { Day, State, Retention, Voice, Theme } from './core';
 export type Command =
   | {kind:'sites';key:string}
   | ({kind:'rule';key:string;generation:number;date:string;confirm:boolean}&Config)
-  | {kind:'alerts'|'guessPreference'|'badgePreference';enabled:boolean}
+  | {kind:'alerts'|'badgePreference';enabled:boolean}
   | {kind:'slip'}
   | {kind:'answer';id:string;minutes:number|null}
   | {kind:'read'; date?:string; week?:boolean}
   | {kind:'start'; idle:number; audio:boolean; exclusions:string[]; retention?:Retention; archive?:boolean}
   | {kind:'pause'|'resume'|'reset'|'popupClosed'}
-  | {kind:'open'; page?:'settings'|'overview'|'receipt'|'weekly'|'guess'|'direct'}
+  | {kind:'open'; page?:'settings'|'overview'|'receipt'|'weekly'}
   | {kind:'exclude'|'include'; key:string}
   | {kind:'estimate'; idle:number; audio:boolean}
   | {kind:'delete'; date:string}
   | {kind:'retention'; days:Retention}
   | {kind:'archive'; enabled:boolean}
   | {kind:'reminder'; enabled:boolean; minute:number}
+  | {kind:'receiptViewed'; date:string}
   | {kind:'preferences'; theme:Theme; voice:Voice; siteHumor:boolean}
   | {kind:'export'; date:string; generation:number; week?:true; includeCharacter?:true};
 export const activities=['active','audio','idle','no-focus','no-site','excluded','locked','checking'] as const;
@@ -31,7 +32,7 @@ export type Report = {
   today:string; dates:string[]; day:Day|null; revision:number; generation:number;
   comparison:{from:number;to:number;delta:number}|null;
   activity:Activity|null; retention:Retention; archiveStart:string|null; archiveDates:string[]; theme:Theme; voice:Voice; siteHumor:boolean;
-  guess:boolean;alerts:boolean;badge:boolean;gentle:boolean;reachedSite:string|null;guardProblem:boolean;reminderEnabled:boolean; reminderMinute:number; reminderAvailable:boolean;
+  alerts:boolean;badge:boolean;gentle:boolean;reachedSite:string|null;guardProblem:boolean;reminderEnabled:boolean; reminderMinute:number; reminderAvailable:boolean; reminderPending:string|null;
   periodDays:Day[]; previousDays:Day[]; cutoff:number; recapReady:boolean;
 };
 export type Numbers = {
@@ -54,17 +55,18 @@ export function validCommand(v:unknown):v is Command {
     case 'sites':return exact('key')&&(c.key===''||key());
     case 'rule':return exact('key','generation','date','minutes','mode','ask','confirm')&&key()&&dateOk(c.date)&&nonnegative(c.generation)&&
       validMinutes(c.minutes,0)&&modes.some(m=>m===c.mode)&&typeof c.ask==='boolean'&&typeof c.confirm==='boolean';
-    case 'alerts':case 'guessPreference':case 'badgePreference':return exact('enabled')&&typeof c.enabled==='boolean';
+    case 'alerts':case 'badgePreference':return exact('enabled')&&typeof c.enabled==='boolean';
     case 'slip':return exact();
     case 'answer':return exact('id','minutes')&&typeof c.id==='string'&&/^[a-f0-9-]{36}$/.test(c.id)&&(c.minutes===null||validMinutes(c.minutes,0));
     case 'read':return exact()||exact('date')&&dateOk(c.date)||exact('date','week')&&mondayOk(c.date)&&c.week===true;
     case 'start':return (exact('idle','audio','exclusions')||exact('idle','audio','exclusions','retention','archive')&&retentionOk(c.retention)&&typeof c.archive==='boolean')&&idleOk(c.idle)&&typeof c.audio==='boolean'&&Array.isArray(c.exclusions)&&c.exclusions.length<=500&&c.exclusions.every(k=>typeof k==='string'&&k.length<=253);
     case 'pause':case 'resume':case 'reset':case 'popupClosed':return exact();
-    case 'open':return exact()||exact('page')&&['settings','overview','receipt','weekly','guess','direct'].includes(String(c.page));
+    case 'open':return exact()||exact('page')&&['settings','overview','receipt','weekly'].includes(String(c.page));
     case 'include':case 'exclude':return exact('key')&&typeof c.key==='string'&&c.key.length<=253;
     case 'estimate':return exact('idle','audio')&&idleOk(c.idle)&&typeof c.audio==='boolean';
     case 'retention':return exact('days')&&retentionOk(c.days);
     case 'archive':return exact('enabled')&&typeof c.enabled==='boolean';
+    case 'receiptViewed':return exact('date')&&dateOk(c.date);
     case 'reminder':return exact('enabled','minute')&&typeof c.enabled==='boolean'&&validReminderMinute(c.minute);
     case 'preferences':return exact('theme','voice','siteHumor')&&themeOk(c.theme)&&voiceOk(c.voice)&&typeof c.siteHumor==='boolean';
     case 'delete':return exact('date')&&dateOk(c.date);
@@ -100,9 +102,9 @@ export function validResponse(value:unknown):value is Response {
       !Array.isArray(p.exclusions)||!p.exclusions.every(k=>typeof k==='string')||
       !retentionOk(p.retention)||!(p.archiveStart===null||dateOk(p.archiveStart))||!Array.isArray(p.archiveDates)||!p.archiveDates.every(dateOk)||!themeOk(p.theme)||!voiceOk(p.voice)||typeof p.siteHumor!=='boolean'||
       !Array.isArray(p.periodDays)||!Array.isArray(p.previousDays)||![...p.periodDays,...p.previousDays].every(d=>d&&validDay(d,d.date))||!nonnegative(p.cutoff)||Number(p.cutoff)>96||typeof p.recapReady!=='boolean'||
-      ![p.guess,p.gentle,p.alerts,p.badge,p.guardProblem].every(v=>typeof v==='boolean')||
+      ![p.gentle,p.alerts,p.badge,p.guardProblem].every(v=>typeof v==='boolean')||
       !(p.reachedSite===null||typeof p.reachedSite==='string'&&exclusionKey(p.reachedSite)===p.reachedSite)||
-      typeof p.reminderEnabled!=='boolean'||!validReminderMinute(p.reminderMinute)||typeof p.reminderAvailable!=='boolean'||
+      typeof p.reminderEnabled!=='boolean'||!validReminderMinute(p.reminderMinute)||typeof p.reminderAvailable!=='boolean'||!(p.reminderPending===null||dateOk(p.reminderPending))||
       !nonnegative(p.generation)||!nonnegative(p.revision)||
       (p.status==='on'?!activities.includes(p.activity as Activity):p.activity!==null)||
       (p.day!==null&&(!p.day||!validDay(p.day,p.day.date))))return false;

@@ -58,7 +58,7 @@ Public V1 requires Phases 2–5 together. The private tracker and fictional demo
 
 ## Authorized reminder follow-up
 
-The user approved the optional daily receipt reminder after Phase 4. Deliver an adjustable 22:00 default in the fixed reporting time zone, opt-in optional notifications grant, silent generic copy, one local alarm, and a private receipt click action. Verify denied/revoked permission, duplicate and stale alarms, DST, settings migration, restart, pause/disable/reset and deletion. Phase 5 and publication remain independently gated.
+The user approved the optional daily receipt reminder after Phase 4 and moved it to the toolbar in 0.5.7. Deliver an adjustable 22:00 default in the fixed reporting time zone, opt-in generic native popup and coral icon indicator, one local alarm, and acknowledgement when viewing the reminded private receipt. Verify active and background browsing, unsupported popup fallback, no notification grant, duplicate and stale alarms, DST, settings migration, restart, pause/disable/reset, receipt viewing and deletion. Phase 5 and publication remain independently gated.
 
 ## Phase 5 · Private evaluation and release review
 
@@ -105,7 +105,7 @@ Use clean, separate Chrome profiles and synthetic pages. Verify the production p
 
 ## Expansion delivery
 
-**18 December 2026 · Priority 1 private implementation in 0.5.5.** The [verification log](tracker/VERIFICATION.md) records actual results. Exit remains open. Priority 2 is still a proposal requiring separate authorization. The historical release gates remain independent.
+**18 December 2026 · Priority 1 private implementation in 0.5.7.** The [verification log](tracker/VERIFICATION.md) records actual results. Exit remains open. Priority 2 is still a proposal requiring separate authorization. The historical release gates remain independent.
 
 ### Before either conversation
 
@@ -115,21 +115,21 @@ Write the worked examples as failing tests first. Record each requirement, autom
 
 ### Conversation 1 · Priority 1
 
-Deliver all four [core features](PRIORITY-1.md). Recommended engineering order follows the dependencies.
+Deliver the approved [core features](PRIORITY-1.md). Recommended engineering order follows the dependencies.
 
 1. **Prove foreground intervention first.** In synthetic disposable Brave and Chrome profiles demonstrate safe tab preservation and return, guard reuse, no background scanning and no feedback loop. Exercise two windows, rapid changes and the gap between a commit and a tab operation. Establish the [enforcement boundary](ARCHITECTURE.md#foreground-interventions) before investing in Strict UI. If network prevention is required, stop that approach for a separate owner decision.
-2. **Shared foundation.** Establish accepted slice output with parity tests, revisioned site policy and decision arbitration, v3 → v4 migration, bounded deadline planner, cleanup, protocol and private annotation model. Separate notification consumers before adding alerts. Preserve existing alarms and consent.
+2. **Shared foundation.** Establish accepted slice output with parity tests, revisioned site policy and decision arbitration, v3 → v4 migration, bounded deadline planner, cleanup, protocol and private annotation model. Keep the reminder separate from Gentle notification permission. Preserve existing alarms and consent.
 3. **Time Budgets.** Deliver Overview editing, daily reset, private receipt accounting and Gentle alerts, then Mindful grants and Strict foreground blocking. Validate late thresholds and grant idempotency.
 4. **Intentional Visits.** Reuse the same target validation, decisions, tab bindings and expiry checks. Exercise expiry, quiet returns, custom inputs, skip and simultaneous rules. Verify merged interventions and receipt lines.
-5. **Guess Your Receipt.** Connect all daily entry points and skippable reveal to a frozen snapshot. Extend existing public projection and delivery with a dedicated result mode. Establish reusable testing for new print modes.
+5. **Direct receipt access.** Guess Your Receipt was removed in 0.5.6 at the owner’s request. Migrate the obsolete preference away, reject obsolete commands and retain direct receipt access from every entry point.
 6. **Internet Inflation.** The bounded history projection and disclosure were implemented in 0.5.0. The owner removed the user-facing projection and runtime request in 0.5.1. Retain the calculation and its tests. Finish integrated accessibility, performance, privacy and migration review. Do not implement Focus or its storage early.
 
 **Priority 1 exit**
 
 - [Worked cases](PRIORITY-1.md#acceptance-examples-to-write-first) pass. A single verified site clock drives both rules. Test below, exactly at and above boundaries, valid overshoot, 90/91s gaps, idle audio, blur, lock, skipped choice, cooldown, rule change/removal, restart, DST, midnight and an exclusion during a prompt. Cross-window duplicate responses cannot add a second grant. Historical lines remain stable after edits.
 - Strict prevents continued foreground use on verified supported entries until reset or explicit rule/consent change. Mindful waits for a decision. No lost drafts, closed source tabs, wrong-window activation, helper tab storms, recursive prompts, stale grants or synthetic tab count inflation. Measure and disclose delayed intervention. Failure of the feasibility test blocks this exit.
-- Gentle and reminder opt-ins function independently on fresh grant, previously granted upgrade, dismissal, denial, OS suppression, revocation and either disable order. Confirm generic copy, click destination and cancellation. Verify actual headed prompts and OS behavior where supported.
-- Guess always allows skip, the delta reconciles and the names-free print passes all nine format combinations. Invalidate the guess after deletion. Retain the unit-tested Inflation example, suppression, sample denominator and independent rounding. The removed projection has no open runtime view to invalidate.
+- Verify the permission-free toolbar reminder on real headed Brave and Chrome, active and background use, next alarm, marker restoration, unsupported API and safe private receipt acknowledgement. Gentle opt-in remains independent on fresh grant, previously granted upgrade, dismissal, denial, OS suppression, revocation and either disable order. Confirm generic copy, click destination and cancellation. Verify actual headed Gentle permission prompts and OS behavior where supported.
+- Verify direct receipt access, migration and ordinary receipt preview invalidation after deletion. Retain the unit-tested Inflation example, suppression, sample denominator and independent rounding. The removed projection has no open runtime view to invalidate.
 - Shared checks below pass for clean install, baseline upgrades and all options off. Document the reusable interfaces, any departures from the plan and residual risks before handing off.
 
 ### Conversation 2 · Priority 2
@@ -156,13 +156,13 @@ Start by reconciling Priority 1 evidence and fixing unresolved dependencies befo
 | Accounting | Replay identical clock traces with features off and on and identical foreground inputs. Require equal base totals, quarter coverage, visits, tab counts, archive and personalities. Separately account for real focus changes caused by the guard. Property-test randomized duplicate/out-of-order callbacks, failed samples, deadline ties and replacement tabs. No duration appears twice. |
 | Storage and recovery | Upgrade encrypted v1/v2/v3 fixtures and, for Priority 2, v4. Exercise off, paused, active and reminder-enabled profiles. Kill between writes and effects. Verify all-or-nothing revision, lost-key recovery, stale messages, unknown schemas, downgrade refusal, quota exhaustion, retention shortening, deletion while editing and reset twice. No orphaned restrictions, timers, cached data or pending transfers. |
 | Privacy | Compare actual install/upgrade warnings, OS events, raw stores, worker messages, routes, alarms, logs, network and DNS against the no-feature build with synthetic canaries. No remote calls, background address inspection or new summary fields. Test every opt-in withdrawal. Reconcile [future disclosures](PRIVACY.md#expansion-privacy-review). |
-| UI and export | Inspect actual toolbar and full pages at wide and narrow sizes, all themes, keyboard, screen reader, reduced motion and 200% zoom. Rerun the original 63-print matrix plus nine per new mode (72 in Priority 1, 90 cumulative in Priority 2). Verify bitmap, text equivalent, metadata, generic names, exact preview bytes, supported/cancelled/unsupported native paths, revoked approval and invalidation during encode. Never send to a destination. |
+| UI and export | Inspect actual toolbar and full pages at wide and narrow sizes, all themes, keyboard, screen reader, reduced motion and 200% zoom. Rerun the 63-print matrix for Priority 1 and nine per new mode in Priority 2 (81 cumulative). Verify bitmap, text equivalent, metadata, generic names, exact preview bytes, supported/cancelled/unsupported native paths, revoked approval and invalidation during encode. Never send to a destination. |
 | Performance | Meet the [existing targets](#proposed-engineering-budgets) with features off and on. At maximum retained load, benchmark 500 rules and rapid switching. Target p95 ≤500 ms from a stable verified decision to visible slip on a warm reference machine. Report threshold-to-detection delay separately, including overshoot. Measure timer drift on timely and intentionally delayed wakes. No worker polling, per-site alarms, history reads per checkpoint or unbounded render loops. Keep projection reads to at most 14 dates and art to one week. Compare wake counts, package growth and memory over a quiet hour and a busy hour. |
 
 ### Decisions to verify and exclusions
 
 The owner should review foreground-only Strict semantics if stronger blocking is expected, the proposed five-minute return window and Inflation sample rule, the badge and chime visibility tradeoffs, fingerprint disclosure risk and single-purpose fit. These are testable choices or decision gates. Never infer approval to introduce broader host access, a new permission or a new data purpose from a technical limitation.
 
-Deferred beyond both conversations are advanced Focus presets, automatic cycles, device-wide or tamper-resistant blocking, background media control, content classification, productivity scoring, annual/monthly historical recaps, persistent guess or session archives, social posting, leaderboards, streaks, hosted links, accounts, sync, telemetry, sale of data, paid AI, external services and browser ports. Preserve the existing deliberate local PNG handoff. No release, external communication or participant evaluation without separate authorization.
+Deferred beyond both conversations are advanced Focus presets, automatic cycles, device-wide or tamper-resistant blocking, background media control, content classification, productivity scoring, annual/monthly historical recaps, persistent session archives, social posting, leaderboards, streaks, hosted links, accounts, sync, telemetry, sale of data, paid AI, external services and browser ports. Preserve the existing deliberate local PNG handoff. No release, external communication or participant evaluation without separate authorization.
 
 **Future commercial consideration only.** InternetReceipt Plus at an illustrative one-time US$1.99 is an unvalidated option. No pricing or feature split has been decided. Keep feature modules and projection interfaces cohesive for engineering reasons. Do not add entitlement fields, restricted modes, trials, payment or licensing infrastructure, purchase prompts or account requirements. Any future proposal needs independent product, privacy and distribution review. Current testing and both priorities remain free.

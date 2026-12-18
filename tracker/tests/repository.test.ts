@@ -123,7 +123,7 @@ it.each(['off','on','paused'] as const)('upgrades v3 %s with no new consent and 
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control')},snap.key,new TextEncoder().encode(JSON.stringify({...old,schema:3})));
   await rawEdit(name,store=>store.put({iv,bytes},'control'));
-  expect((await repo.read()).state).toEqual({...old,schema:4,generation:1,features:{...features,badge:status!=='off'}});
+  expect((await repo.read()).state).toEqual({...old,schema:4,generation:1,features:{...features,legacyReminderCleanup:true,badge:status!=='off'}});
 });
 
 it('refuses extra private fields, unconfigured choices and invalid used amounts',async()=>{
@@ -136,20 +136,20 @@ it('refuses extra private fields, unconfigured choices and invalid used amounts'
   await expect(repo.commit(snap,{},[])).rejects.toThrow('Invalid control');
 });
 
-it.each([1,2] as const)('removes the old guess preference from feature version %s without losing existing data',async version=>{
+it.each([1,2,3] as const)('migrates feature version %s without losing existing data',async version=>{
   const name=crypto.randomUUID(),repo=new Repository(name),snapshot=await repo.read();
   snapshot.state.status='paused';snapshot.state.consent=1;
   snapshot.state.reminder={enabled:true,minute:1280,lastDate:'2026-12-16'};
   snapshot.state.features.rules['example.com']={minutes:30,mode:'Gentle',ask:true,revision:1,limit:1800000,noticed:false,choice:null};
   const day=newDay('2026-12-17',1);day.sites['example.com']={ms:1000,visits:1};day.buckets[0]=1000;
   await repo.commit(snapshot,{[day.date]:day},[]);
-  const {badge,...old}=snapshot.state.features;
-  const legacy={...old,version,guess:true,...(version===2?{badge:false}:{})};
+  const {badge,reminderPending,legacyReminderCleanup,...old}=snapshot.state.features;
+  const legacy={...old,version,...(version<3?{guess:true}:{}),...(version>1?{badge:false}:{})};
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...snapshot.state,features:legacy})));
   await rawEdit(name,store=>store.put({iv,bytes},'control'));
   const upgraded=await repo.read();
-  expect(upgraded.state).toEqual({...snapshot.state,features:{...old,version:3,badge:version===1}});
+  expect(upgraded.state).toEqual({...snapshot.state,features:{...old,version:4,reminderPending:null,legacyReminderCleanup:true,badge:version===1}});
   expect((await repo.days(upgraded,[day.date]))[day.date]).toEqual(day);
   expect(upgraded.revision).toBe(snapshot.revision+1);
   expect((await repo.read()).revision).toBe(upgraded.revision);

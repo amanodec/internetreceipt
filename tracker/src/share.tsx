@@ -1,4 +1,3 @@
-import {projectGuess} from './projection';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Download, LockKeyhole, Share2 } from 'lucide-react';
 import type { Voice } from './core';
@@ -42,15 +41,15 @@ const messages:Record<DeliveryResult,string>={
   stale:'This preview expired. Refresh the receipt to continue.',unsupported:'Native image sharing is unavailable. Save PNG to share manually.',
   activation:'Please click Share image again to open the chooser.',failed:'Could not deliver the image. Try again or save a PNG.',
 };
-export function ShareEditor({guess,period,initialMode,voice,siteHumor,exclusions,cutoff,validate,expire,back}:{
-  guess?:{minutes:number;zone:string};period:Period;initialMode:Selection['mode'];voice:Voice;siteHumor:boolean;exclusions:string[];cutoff:string;
+export function ShareEditor({period,initialMode,voice,siteHumor,exclusions,cutoff,validate,expire,back}:{
+  period:Period;initialMode:Selection['mode'];voice:Voice;siteHumor:boolean;exclusions:string[];cutoff:string;
   validate:(model:PublicPrint)=>Promise<boolean>;expire:()=>void;back:()=>void;
 }){
   const earned=personality(period);
-  const [selection,setSelection]=useState<Selection>(()=>({...emptySelection(),mode:initialMode,character:!guess}));
+  const [selection,setSelection]=useState<Selection>(()=>({...emptySelection(),mode:initialMode}));
   const [disclosure,setDisclosure]=useState<Disclosure>('numbers'),[style,setStyle]=useState<PrintStyle>('original'),[ratio,setRatio]=useState<Ratio>('portrait');
   const [zoom,setZoom]=useState(false),[announcement,setAnnouncement]=useState(''),[pending,setPending]=useState(false),[nativeFailed,setNativeFailed]=useState(false);
-  const model=guess?projectGuess(period,guess.minutes,guess.zone,selection.character):project(period,selection,ratio,voice,siteHumor,exclusions);
+  const model=project(period,selection,ratio,voice,siteHumor,exclusions);
   const {preview,failure,retry}=usePreview(model,style,ratio);
   const reviewed=useRef<Preview|undefined>(undefined),locked=useRef(false);
   // A change of reviewed pixels invalidates any in-flight delivery synchronously on commit.
@@ -74,15 +73,13 @@ export function ShareEditor({guess,period,initialMode,voice,siteHumor,exclusions
       setAnnouncement(result==='failed'&&action==='save'?'Could not request the download. Check your browser’s download settings and try again.':messages[result]);
     }finally{locked.current=false;setPending(false);}
   };
-  const suffix=guess?'guess PNG':model.mode==='personality'?'personality PNG':count?`PNG with ${count} website${count===1?'':'s'}`:'PNG · 0 websites';
+  const suffix=model.mode==='personality'?'personality PNG':count?`PNG with ${count} website${count===1?'':'s'}`:'PNG · 0 websites';
   return <section className="share-editor">
     <div className="editor-controls">
-      <button className="text-btn share-back" onClick={back}>← {guess?'Guess result':'Private receipt'}</button>
-      <h1>{guess?'Share your guess':'Make it yours.'}</h1>
+      <button className="text-btn share-back" onClick={back}>← Private receipt</button>
+      <h1>Make it yours.</h1>
       <fieldset disabled={pending} className="share-options">
         <legend className="sr-only">Share options</legend>
-        {guess?<><p>Shows your guess, estimated time and difference. No website names or dates.</p>
-          {earned&&<label className="choice"><input type="checkbox" checked={selection.character} onChange={e=>setSelection({...selection,character:e.target.checked})}/>Include earned illustration · may suggest a habit</label>}</>:<>
         <fieldset className="segmented mode-select"><legend className="sr-only">Print content</legend>{(['receipt','personality'] as const).map(mode=><label key={mode}><input type="radio" name="print-mode" checked={selection.mode===mode} disabled={mode==='personality'&&!earned} onChange={()=>setMode(mode)}/><span>{mode==='receipt'?'Receipt':'Personality only'}</span></label>)}</fieldset>
         {model.mode==='receipt'?<>
           <fieldset className="disclosure"><legend>Website names</legend>{([{value:'numbers',label:'Numbers only'},{value:'highlights',label:'Highlights'},{value:'choose',label:'Choose websites'}] as const).map(item=><label className="choice" key={item.value}><input type="radio" name="disclosure" checked={disclosure===item.value} onChange={()=>chooseDisclosure(item.value)}/>{item.label}</label>)}
@@ -96,13 +93,13 @@ export function ShareEditor({guess,period,initialMode,voice,siteHumor,exclusions
             {generic&&<label className="choice"><input type="checkbox" checked={selection.observation} onChange={e=>setSelection(s=>({...s,observation:e.target.checked}))}/><span>Playful observation<small>{generic.text}</small></span></label>}
             {proposedJoke&&<label className="choice joke-option"><input type="checkbox" checked={selection.joke===proposedJoke.key} onChange={e=>setSelection(s=>({...s,joke:e.target.checked?proposedJoke.key!:null}))}/><span>Include this site joke<small>{proposedJoke.text}</small></span></label>}
           </fieldset>}
-        </>:<p className="editor-note"><LockKeyhole size={18}/>Only the illustration, title, fixed caption and wordmark print. The title may suggest a browsing habit.</p>}</>}
+        </>:<p className="editor-note"><LockKeyhole size={18}/>Only the illustration, title, fixed caption and wordmark print. The title may suggest a browsing habit.</p>}
         <Choices label="Style" values={styles} selected={style} onChange={setStyle}/>
         <Choices label="Size" values={ratios} selected={ratio} onChange={setRatio} disabled={value=>count>maxNames(value)} format/>
         {count>4&&<p className="quiet small">Hide at least {count-4} website{count===5?'':'s'} to use Square.</p>}
       </fieldset>
       <div className="delivery-actions">
-        <p className="small" aria-live="polite">{model.mode==='guess'?'Guess result · no names or dates':model.mode==='personality'?'Personality only · no dates or statistics':`${count} website${count===1?'':'s'} visible${model.hiddenMs?' · Totals include hidden sites':''}`}</p>
+        <p className="small" aria-live="polite">{model.mode==='personality'?'Personality only · no dates or statistics':`${count} website${count===1?'':'s'} visible${model.hiddenMs?' · Totals include hidden sites':''}`}</p>
         {model.mode!=='personality'&&period.partial&&<p className="quiet small">Some time may be missing from this estimate.</p>}
         {native&&<button className="button primary save-btn" disabled={pending||!preview} onClick={()=>void deliverImage('share')}><Share2 size={19}/>Share image{count?` with ${count} website${count===1?'':'s'}`:''}</button>}
         <button className={`button ${native?'secondary':'primary'} save-btn`} disabled={pending||!preview} onClick={()=>void deliverImage('save')}><Download size={19}/>Save {suffix}</button>

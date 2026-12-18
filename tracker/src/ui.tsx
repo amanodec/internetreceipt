@@ -1,5 +1,3 @@
-import {Guess} from './guess';
-import {useLayoutEffect} from 'react';
 import {SiteControls,SiteDirectory} from './site-controls';
 import { Layers, Settings } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -152,14 +150,12 @@ function SettingsLayout({panels,category,select}:{panels:Record<SettingsCategory
   </section>;
 }
 export function App({popup}:{popup:boolean}){
-  const [round,freeze]=useState<{period:Period;report:Report}|null>(null);
-  const offered=useRef(new Set<string>());
-  const fresh=performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming|undefined;
-  const entry=useRef(fresh?.type==='navigate'&&location.hash==='#guess'?'guess':fresh?.type==='navigate'&&location.hash==='#receipt'?'auto':'none');
   const [site,manage]=useState<string|null>(null);
   const [report,setReport]=useState<Report|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(true);
-  const [view,setView]=useState<'overview'|'receipt'|'settings'|'share'|'weekly'>(()=>['#settings','#sites'].includes(location.hash)?'settings':['#receipt','#direct','#guess'].includes(location.hash)?'receipt':location.hash==='#weekly'?'weekly':'overview');
+  const [view,setView]=useState<'overview'|'receipt'|'settings'|'share'|'weekly'>(()=>['#settings','#sites'].includes(location.hash)?'settings':['#receipt','#direct','#guess','#reminder'].includes(location.hash)?'receipt':location.hash==='#weekly'?'weekly':'overview');
   const [settingsCategory,setSettingsCategory]=useState<SettingsCategory>(location.hash==='#sites'?'Website controls':'Tracking');
+  const initialReminder=useRef(!popup&&location.hash==='#reminder');
+  const [showSummary,setShowSummary]=useState(false);
   const [selected,setSelected]=useState<string>(),[kind,setKind]=useState<Period['kind']>('day');
   const [notice,setNotice]=useState(''),[idle,setIdle]=useState(180),[audio,setAudio]=useState(true),[exclusions,setExclusions]=useState<string[]>([]);
   const [retention,setRetention]=useState<Retention>(90),[archive,setArchive]=useState(false),[declined,setDeclined]=useState(false);
@@ -168,12 +164,19 @@ export function App({popup}:{popup:boolean}){
   const [shareSession,setShareSession]=useState<ShareSession|null>(null),shareRef=useRef<ShareSession|null>(null);
   const token=useRef(0),readToken=useRef(0),mutating=useRef(false);
   const clearPreview=useCallback(()=>{token.current++;shareRef.current=null;setShareSession(null);},[]);
-  const accept=(r:Report)=>{freeze(old=>old&&old.report.generation===r.generation&&r.dates.includes(old.period.date)&&old.report.today===r.today?old:null);setReport(r);setTheme(r.theme);};
+  const accept=(r:Report)=>{setReport(r);setTheme(r.theme);};
   const load=useCallback(async(date?:string,periodKind:Period['kind']='day')=>{
     const id=++readToken.current;setBusy(true);setError('');
     const response=await send(date?periodKind==='week'?{kind:'read',date,week:true}:{kind:'read',date}:{kind:'read'});
     if(id!==readToken.current)return;
-    if(response.ok&&response.report)accept(response.report);
+    if(response.ok&&response.report){
+      if(initialReminder.current){
+        initialReminder.current=false;
+        const pending=response.report.reminderPending;
+        if(pending&&pending!==response.report.today){setSelected(pending);return;}
+      }
+      accept(response.report);
+    }
     else{setReport(null);setError(failure(response.ok?'interrupted':response.error));clearPreview();}
     setBusy(false);
   },[clearPreview]);
@@ -184,7 +187,11 @@ export function App({popup}:{popup:boolean}){
   useEffect(()=>{document.documentElement.dataset.theme=theme==='system'?(systemDark?'dark':'light'):theme;},[theme,systemDark]);
   useEffect(()=>{
     void load(selected,kind);
-    const invalidate=(message:unknown)=>{if((message as {kind?:string}|null)?.kind==='invalidate'){freeze(null);manage(null);clearPreview();setReport(null);if(!mutating.current)void load(selected,kind);}};
+    const invalidate=(message:unknown)=>{
+      const event=(message as {kind?:string}|null)?.kind;
+      if(event==='invalidate'){manage(null);clearPreview();setReport(null);if(!mutating.current)void load(selected,kind);}
+      if(event==='reminderChanged'&&!mutating.current&&!shareRef.current)void load(selected,kind);
+    };
     const focus=()=>{
       if(mutating.current)return;
       const session=shareRef.current;
@@ -218,13 +225,10 @@ export function App({popup}:{popup:boolean}){
     }else{setReport(null);setError(failure(response.error));}
     mutating.current=false;setBusy(false);
   }
-  async function changeReminder(enabled:boolean,minute:number,requestPermission:boolean){
+  async function changeReminder(enabled:boolean,minute:number){
     if(mutating.current)return;
     mutating.current=true;readToken.current++;setBusy(true);setNotice('');setError('');
     try{
-      if(requestPermission&&!await chrome.permissions.request({permissions:['notifications']})){
-        setNotice('Notification permission was declined. The reminder is off.');return;
-      }
       const response=await send({kind:'reminder',enabled,minute});
       if(response.ok&&response.report){accept(response.report);setNotice(enabled?'Receipt reminder settings saved.':'Receipt reminder is off.');}
       else{
@@ -232,7 +236,7 @@ export function App({popup}:{popup:boolean}){
         setNotice(failure(response.ok?'reminder-failed':response.error));
         await load(selected,kind);
       }
-    }catch{setNotice('Notification permission could not be requested. The reminder is off.');}
+    }catch{setNotice('The reminder setting could not be updated. Try again.');}
     finally{mutating.current=false;setBusy(false);}
   }
   async function changeAlerts(){
@@ -246,35 +250,28 @@ export function App({popup}:{popup:boolean}){
       setNotice(r.ok?'Budget alert settings saved.':'Alerts unavailable. Notices still appear inside InternetReceipt.');
     }catch{setNotice('Alerts unavailable. Notices still appear inside InternetReceipt.');}
   }
-  async function open(page?:'settings'|'overview'|'receipt'|'weekly'|'guess'|'direct'){
+  async function open(page?:'settings'|'overview'|'receipt'|'weekly'){
     const response=await send(page?{kind:'open',page}:{kind:'open'});if(!response.ok)setError(failure(response.error));
   }
   const date=selected??report?.today??'';
   const day=report?.periodDays.find(d=>d.date===date);
   const comparison=report?(kind==='week'?weekComparison(report.periodDays,report.previousDays,date,report.today,report.cutoff,report.zone):dayComparison(day,report.previousDays[0],date===report.today?report.cutoff:96,report.zone)):null;
   const period=report&&date?foldPeriod(kind,date,report.today,report.periodDays,comparison??(report.previousDays.length?'No matching complete, comparable time window.':'No previous period recorded.'),report.zone):null;
+  useEffect(()=>{
+    if(popup||view!=='receipt'||busy||!report||kind!=='day'||report.reminderPending!==date)return;
+    if(document.visibilityState==='visible'&&document.hasFocus())void send({kind:'receiptViewed',date});
+  },[popup,view,busy,report,kind,date]);
   const earned=period?personality(period):null;
   const previous=period&&report?foldPeriod(kind,addDates(period.date,kind==='week'?-7:-1),report.today,report.previousDays,null,report.zone):undefined;
   const copy=period&&report?observation(period,report.voice,report.siteHumor,report.exclusions,previous)?.text??null:null;
-  useLayoutEffect(()=>{
-    if(!report||!period||view!=='receipt'||popup||entry.current==='none')return;
-    const request=entry.current;entry.current='none';
-    if(period.kind==='day'&&period.total&&(request==='guess'||report.guess&&period.date===report.today&&!offered.current.has(period.date))){
-      offered.current.add(period.date);freeze({period,report});
-    }
-  },[view,report,period,popup]);
-  const navigate=(next:typeof view,request='none')=>{freeze(null);entry.current=request;
-    if(request==='guess'&&report&&period?.kind==='day'&&period.total){
-      entry.current='none';offered.current.add(period.date);freeze({period,report});
-    }
-    clearPreview();setNotice('');setError('');setView(next);window.scrollTo(0,0);};
+  const navigate=(next:typeof view)=>{clearPreview();setNotice('');setError('');setView(next);window.scrollTo(0,0);};
   function manageSite(key:string){
     if(key){manage(key);return;}
     setSettingsCategory('Website controls');navigate('settings');
   }
   function changePeriod(next:Period['kind'],value:string){
     if(next===kind&&value===date)return;
-    freeze(null);entry.current=view==='receipt'?'auto':'none';clearPreview();setReport(null);setKind(next);setSelected(next==='day'&&value===report?.today?undefined:value);
+    clearPreview();setReport(null);setKind(next);setSelected(next==='day'&&value===report?.today?undefined:value);
   }
   function wrapped(){if(!report)return;navigate('weekly');changePeriod('week',kind==='week'&&period&&!period.ongoing?period.date:addDates(monday(report.today),-7));}
   function makePreview(mode:Selection['mode']='receipt'){
@@ -298,16 +295,18 @@ export function App({popup}:{popup:boolean}){
   const first=report?addDates(report.today,1-report.retention):'';
   const deletable=report?[...new Set([...report.dates,...report.archiveDates])].sort().reverse():[];
   const deleteSelected=deletable.includes(deleteDate)?deleteDate:deletable[0]??'';
-  const statusRow=<><div className="status-row"><span className={'status '+(status==='on'?'active':'')}><span aria-hidden="true" className="status-dot"/>{statusText}</span>{popup&&report?.day?.cutoff?<span className="small quiet popup-updated">Updated {time(report.day.cutoff,report.zone)}</span>:null}{status==='on'||status==='paused'?<button className="text-button" disabled={mutating.current} onClick={()=>void act({kind:status==='on'?'pause':'resume'})}>{status==='on'?'Pause':'Resume'}</button>:null}</div>{!popup&&report?.activity&&activityDetail[report.activity]&&<p className="small quiet activity-detail">{activityDetail[report.activity]}</p>}</>;
+  const nudge=popup&&!!report?.reminderPending&&status==='on';
+  const statusRow=<><div className="status-row"><span className={'status '+(status==='on'?'active':'')}><span aria-hidden="true" className="status-dot"/>{statusText}</span>{popup&&(!nudge||showSummary)&&report?.day?.cutoff?<span className="small quiet popup-updated">Updated {time(report.day.cutoff,report.zone)}</span>:null}{status==='on'||status==='paused'?<button className="text-button" disabled={mutating.current} onClick={()=>void act({kind:status==='on'?'pause':'resume'})}>{status==='on'?'Pause':'Resume'}</button>:null}</div>{!popup&&report?.activity&&activityDetail[report.activity]&&<p className="small quiet activity-detail">{activityDetail[report.activity]}</p>}</>;
   const feedback=<>{report?.guardProblem&&<p role="alert">Site prompts unavailable. Save a rule in Website controls to retry.</p>}{notice&&<p role="status" className="small quiet">{notice}</p>}{error&&<section className="stack alert" role="alert"><p>{error}</p><div className="actions"><Button disabled={busy} onClick={()=>void load(selected,kind)}>Retry</Button>{popup?<Button onClick={()=>void open('settings')}>Recovery settings</Button>:<><Button disabled={busy} onClick={()=>void act({kind:'pause'})}>Stop tracking</Button><Button danger disabled={busy} onClick={reset}>Erase everything and stop</Button></>}</div></section>}{!report&&!error&&<p className="quiet" role="status">Updating…</p>}</>;
   if(popup)return <main className="popup"><header className="popup-header"><Brand onClick={()=>void open('overview')}/><button className="icon-btn" aria-label="Open settings" title="Settings" onClick={()=>void open('settings')}><Settings size={20}/></button></header>{statusRow}{feedback}
     {status==='off'?<section className="stack"><h1>Your internet, itemized.</h1><p>See a private estimate of where your browsing time goes.</p><Button primary onClick={()=>void open()}>Set up InternetReceipt ↗</Button></section>:report&&<section className="popup-content">
-      <Summary report={report} popup/>{!busy&&report.reachedSite&&<p className="popup-budget" role="status"><bdi>{report.reachedSite}</bdi> · Daily budget reached</p>}
+      {nudge&&<div className="receipt-nudge" role="status"><span className="receipt-nudge-dot" aria-hidden="true"/><div><strong>Your daily receipt is ready.</strong><p className="small quiet">{report.reminderPending!==report.today?dateText(report.reminderPending!):'Take a moment to see where your internet time went.'}</p></div></div>}
+      {(!nudge||showSummary)&&<><Summary report={report} popup/>{!busy&&report.reachedSite&&<p className="popup-budget" role="status"><bdi>{report.reachedSite}</bdi> · Daily budget reached</p>}
       {(earned||copy)&&<div className="popup-character">{earned&&<Art id={earned.id}/>}<div>{earned&&<h2>{characters[earned.id].title}</h2>}{copy&&<p>{copy}</p>}</div></div>}
-      {!earned&&period&&period.total>0&&<button className="text-btn personality-status" onClick={()=>void open('overview')}>Why no personality for this period?</button>}
-      <Action disabled={busy} onClick={()=>void open('receipt')}>View receipt</Action></section>}</main>;
-  return <><header className="page-header"><Brand onClick={()=>navigate('overview')}/>{status!=='off'&&<nav aria-label="Main navigation">{(['overview','receipt','settings'] as const).map(page=><button key={page} aria-current={view===page||page==='receipt'&&view==='share'?'page':undefined} onClick={()=>navigate(page,page==='receipt'?'auto':'none')}>{page[0]!.toUpperCase()+page.slice(1)}</button>)}</nav>}<span className="quiet mono small private-marker">Private · On this device</span></header><main className="page-shell" id="main">{statusRow}{feedback}
-    {report&&status==='off'&&(declined?<section className="deferred"><h1>Come back whenever.</h1><p>Tracking is off. Start when you’re ready.</p><Button primary onClick={()=>setDeclined(false)}>Set up InternetReceipt</Button></section>:<section className="welcome consent-welcome"><div className="welcome-copy stack"><h1>Your internet,<br/><span>itemized.</span></h1><p className="lede">See where your browsing time goes. Keep the full receipt private.</p><section className="stack disclosure"><h2>Before you start</h2><p>After you start, InternetReceipt reads the committed address of the active tab in your focused regular browser window and keeps only its grouped site name. It estimates time from focus, device activity and foreground sound flags. It never records audio or measures attention.</p><p>Brave may say “Read your browsing history.” InternetReceipt does not look up past visits or track private windows. It counts tab openings and closures, including background and blank tabs, without saving addresses.</p><p>Details stay encrypted on this profile. The key is kept in the same profile, and anyone using it may see your receipts. No account, network or automatic sharing. Local observations and characters use recorded totals. Optional site jokes use reviewed exact website names and can be disabled in Settings. Website icons come only from the browser’s local icon cache. You choose which details appear in a saved or shared PNG. If you hand the image to a native share target, that app may store or publish it.</p><p>The toolbar icon shows today’s estimated time on the current website by default, visible to anyone looking at your toolbar. Turn it off in Settings. Optional site controls can select a private tab. Rules stay local until removed. Guessing uses your receipts only when you choose it.</p><p>Reporting zone <strong>{Intl.DateTimeFormat().resolvedOptions().timeZone}</strong>. Reset to change it. Pause, exclude sites or erase data at any time.</p></section>
+      {!earned&&period&&period.total>0&&<button className="text-btn personality-status" onClick={()=>void open('overview')}>Why no personality for this period?</button>}</>}
+      <Action disabled={busy} onClick={()=>void open('receipt')}>View receipt</Action>{nudge&&!showSummary&&<button className="text-btn nudge-summary" onClick={()=>setShowSummary(true)}>Show today’s summary</button>}</section>}</main>;
+  return <><header className="page-header"><Brand onClick={()=>navigate('overview')}/>{status!=='off'&&<nav aria-label="Main navigation">{(['overview','receipt','settings'] as const).map(page=><button key={page} aria-current={view===page||page==='receipt'&&view==='share'?'page':undefined} onClick={()=>navigate(page)}>{page[0]!.toUpperCase()+page.slice(1)}</button>)}</nav>}<span className="quiet mono small private-marker">Private · On this device</span></header><main className="page-shell" id="main">{statusRow}{feedback}
+    {report&&status==='off'&&(declined?<section className="deferred"><h1>Come back whenever.</h1><p>Tracking is off. Start when you’re ready.</p><Button primary onClick={()=>setDeclined(false)}>Set up InternetReceipt</Button></section>:<section className="welcome consent-welcome"><div className="welcome-copy stack"><h1>Your internet,<br/><span>itemized.</span></h1><p className="lede">See where your browsing time goes. Keep the full receipt private.</p><section className="stack disclosure"><h2>Before you start</h2><p>After you start, InternetReceipt reads the committed address of the active tab in your focused regular browser window and keeps only its grouped site name. It estimates time from focus, device activity and foreground sound flags. It never records audio or measures attention.</p><p>Brave may say “Read your browsing history.” InternetReceipt does not look up past visits or track private windows. It counts tab openings and closures, including background and blank tabs, without saving addresses.</p><p>Details stay encrypted on this profile. The key is kept in the same profile, and anyone using it may see your receipts. No account, network or automatic sharing. Local observations and characters use recorded totals. Optional site jokes use reviewed exact website names and can be disabled in Settings. Website icons come only from the browser’s local icon cache. You choose which details appear in a saved or shared PNG. If you hand the image to a native share target, that app may store or publish it.</p><p>The toolbar icon shows today’s estimated time on the current website by default, visible to anyone looking at your toolbar. Turn it off in Settings. Optional site controls can select a private tab. Rules stay local until removed.</p><p>Reporting zone <strong>{Intl.DateTimeFormat().resolvedOptions().timeZone}</strong>. Reset to change it. Pause, exclude sites or erase data at any time.</p></section>
       <EstimateSettings idle={idle} audio={audio} change={(i,a)=>{setIdle(i);setAudio(a);}} disabled={busy}/><label className="setting-row">Detailed history<RetentionSelect value={retention} change={setRetention} disabled={busy}/></label><label className="check"><input type="checkbox" checked={archive} onChange={e=>setArchive(e.target.checked)}/>Keep my year in numbers</label><p className="small quiet">Optional 400-day daily totals without site names, starting the next reporting date. These figures can reveal routines.</p><ExclusionInput disabled={busy} add={key=>setExclusions([...new Set([...exclusions,key])])}/>{exclusions.map(key=><div className="exclusion" key={key}><bdi>{key}</bdi><button className="text-button" onClick={()=>setExclusions(exclusions.filter(v=>v!==key))}>Remove</button></div>)}<div className="welcome-actions"><Button primary disabled={busy} onClick={()=>void act({kind:'start',idle,audio,exclusions,retention,archive})}>Start tracking</Button><button className="text-btn" onClick={()=>setDeclined(true)}>Maybe later</button></div></div><article className="welcome-print paper"><div className="paper-wordmark">InternetReceipt</div><div className="dashed"/><Art id="collector" style="original"/><h2>The Tab Collector</h2><p>{characters.collector.caption}</p><span className="sample-stamp">Fictional sample</span></article></section>)}
     {report&&status!=='off'&&view==='settings'&&<SettingsLayout category={settingsCategory} select={setSettingsCategory} panels={{
       'Tracking':<section className="settings-group stack">
@@ -326,8 +325,7 @@ export function App({popup}:{popup:boolean}){
         <section className="settings-group stack"><h3>Toolbar</h3><label className="check"><input type="checkbox" checked={report.badge} disabled={busy} onChange={e=>void act({kind:'badgePreference',enabled:e.target.checked})}/>Show current website’s time on the toolbar icon</label><p className="quiet small">Shows an estimate of today’s total for the current website, including earlier visits. The number may be visible to anyone looking at your toolbar.</p></section>
       </>,
       'Receipts & reminders':<>
-        <section className="settings-group stack"><h3>Guess your receipt</h3><label className="check"><input type="checkbox" checked={report.guess} disabled={busy} onChange={e=>void act({kind:'guessPreference',enabled:e.target.checked})}/>Ask before today’s receipt</label><p className="small quiet">Make a guess before opening today’s receipt. You can always skip. Guesses stay in this view only.</p></section>
-        <ReminderSettings enabled={report.reminderEnabled} minute={report.reminderMinute} available={report.reminderAvailable} paused={report.status==='paused'} zone={report.zone} busy={busy} change={(enabled,minute,requestPermission)=>void changeReminder(enabled,minute,requestPermission)}/>
+        <ReminderSettings enabled={report.reminderEnabled} minute={report.reminderMinute} available={report.reminderAvailable} paused={report.status==='paused'} zone={report.zone} busy={busy} change={(enabled,minute)=>void changeReminder(enabled,minute)}/>
       </>,
       'Data & privacy':<>
         <section className="settings-group stack"><h3>History</h3><label className="setting-row">Detailed history<RetentionSelect value={report.retention} change={changeRetention} disabled={busy}/></label><p className="quiet small">Reporting dates including today. Cleanup may wait until Brave is open.</p><label className="choice setting-row"><input type="checkbox" checked={!!report.archiveStart} disabled={busy} onChange={e=>changeArchive(e.target.checked)}/>Keep my year in numbers</label><p>{report.archiveStart?`Starts ${dateText(report.archiveStart)}. ${report.archiveDates.length} archived dates.`:'Off. Begins on the next reporting date if enabled.'} Up to 400 dates of daily figures without website names. These can reveal routines.</p></section>
@@ -335,8 +333,7 @@ export function App({popup}:{popup:boolean}){
       </>
     }}/>}
     {report&&status!=='off'&&site!==null&&<SiteControls key={site} site={site} report={report} close={()=>manage(null)} save={command=>{manage(null);void act(command);}}/>}
-    {report&&round&&<Guess {...round} leave={()=>navigate('receipt')}/>}
-    {!round&&report&&status!=='off'&&period&&['overview','receipt'].includes(view)&&<section className={view==='overview'?'overview':'private-view'}><div className="page-heading"><h1>{view==='overview'?'Overview':'Private receipt'}</h1><PeriodNav period={period} today={report.today} first={first} change={changePeriod}/><p className="quiet">{period.coverage} · {report.zone}{period.days.some(d=>d.cutoff>0)&&<> · Updated {time(Math.max(...period.days.map(d=>d.cutoff)),report.zone)}</>}</p></div>{view==='overview'?<Overview guess={kind==='day'&&period.total?()=>navigate('receipt','guess'):undefined} manage={manageSite} key={`${period.kind}-${period.date}`} period={period} copy={copy} receipt={()=>navigate('receipt','auto')} wrapped={wrapped} inspect={d=>{if(d>=first&&d<=report.today)changePeriod('day',d);}} exclude={exclude} exclusions={report.exclusions} sharePersonality={()=>makePreview('personality')} recapReady={report.recapReady} today={report.today} first={first} cutoff={report.cutoff}/>:<div className="private-layout"><Paper period={period} copy={copy}/><aside className="private-actions"><span className="sample-stamp">Private</span><h2>Keep a little piece of your internet.</h2><p>Website names start hidden. Choose exactly what appears in the image.</p>{!earned&&<p className="quiet small">{personalityUnavailable(period)}</p>}<Action disabled={busy||!period.total} onClick={()=>makePreview()}>Make a shareable receipt</Action>{earned&&<Action secondary disabled={busy} onClick={()=>makePreview('personality')}>Share personality</Action>}{kind==='day'&&period.recordedDates>0&&<Button danger disabled={busy} onClick={()=>eraseDate(period.date)}>Delete this date</Button>}<p className="quiet small">Review the actual image before saving or sharing.</p></aside></div>}</section>}
+    {report&&status!=='off'&&period&&['overview','receipt'].includes(view)&&<section className={view==='overview'?'overview':'private-view'}><div className="page-heading"><h1>{view==='overview'?'Overview':'Private receipt'}</h1><PeriodNav period={period} today={report.today} first={first} change={changePeriod}/><p className="quiet">{period.coverage} · {report.zone}{period.days.some(d=>d.cutoff>0)&&<> · Updated {time(Math.max(...period.days.map(d=>d.cutoff)),report.zone)}</>}</p></div>{view==='overview'?<Overview manage={manageSite} key={`${period.kind}-${period.date}`} period={period} copy={copy} receipt={()=>navigate('receipt')} wrapped={wrapped} inspect={d=>{if(d>=first&&d<=report.today)changePeriod('day',d);}} exclude={exclude} exclusions={report.exclusions} sharePersonality={()=>makePreview('personality')} recapReady={report.recapReady} today={report.today} first={first} cutoff={report.cutoff}/>:<div className="private-layout"><Paper period={period} copy={copy}/><aside className="private-actions"><span className="sample-stamp">Private</span><h2>Keep a little piece of your internet.</h2><p>Website names start hidden. Choose exactly what appears in the image.</p>{!earned&&<p className="quiet small">{personalityUnavailable(period)}</p>}<Action disabled={busy||!period.total} onClick={()=>makePreview()}>Make a shareable receipt</Action>{earned&&<Action secondary disabled={busy} onClick={()=>makePreview('personality')}>Share personality</Action>}{kind==='day'&&period.recordedDates>0&&<Button danger disabled={busy} onClick={()=>eraseDate(period.date)}>Delete this date</Button>}<p className="quiet small">Review the actual image before saving or sharing.</p></aside></div>}</section>}
     {report&&status!=='off'&&period&&view==='weekly'&&kind==='week'&&<Weekly key={period.date} period={period} copy={copy} shift={weeklyShift(period,report.previousDays,report.zone)} exit={()=>navigate('overview')} receipt={()=>navigate('receipt')} share={()=>makePreview()} sharePersonality={()=>makePreview('personality')}/>}
     {report&&status!=='off'&&view==='share'&&(shareSession?<ShareEditor key={shareSession.token} period={shareSession.period} initialMode={shareSession.mode} voice={shareSession.report.voice} siteHumor={shareSession.report.siteHumor} exclusions={shareSession.report.exclusions} cutoff={`Recorded through ${time(Math.max(...shareSession.period.days.map(d=>d.cutoff)),shareSession.report.zone)} (${shareSession.report.zone})`} validate={model=>validatePreview(shareSession,model)} expire={()=>{clearPreview();setNotice('This preview expired. Create a fresh preview.');}} back={()=>navigate('receipt')}/>:<section className="stack"><h1>Preview expired</h1><p>Review a fresh image with your current records and settings.</p><Button disabled={busy||!period?.total} primary onClick={()=>makePreview()}>Refresh preview</Button><Button onClick={()=>navigate('receipt')}>Private receipt</Button></section>)}
     {confirm&&<Confirm title={confirm.title} action={confirm.action} close={()=>setConfirm(null)} proceed={()=>{const command=confirm.command;setConfirm(null);void act(command);}}><p>{confirm.message}</p></Confirm>}

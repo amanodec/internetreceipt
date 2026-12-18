@@ -1,4 +1,4 @@
-"""Exercise an actual sealed v3 -> v4 -> v3 reader sequence, using only disposable data."""
+"""Exercise an actual sealed old -> new -> old reader sequence, using only disposable data."""
 import os,runpy,shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -41,8 +41,8 @@ with sync_playwright() as pw:
                         r=response['report']
                         assert r['status']=='paused' and r['day']['sites']['example.com']['ms']==60000
                         if step==1:
-                            assert not any(r[k] for k in ['guess','gentle','alerts','reminderEnabled'])
-                            assert r['reachedSite'] is None and r['badge']
+                            assert not any(r[k] for k in ['gentle','alerts','reminderEnabled'])
+                            assert 'guess' not in r and r['reachedSite'] is None and r['badge']
                             assert not app.evaluate("chrome.runtime.sendMessage({kind:'sites',key:''}).then(r=>r.directory.sites)")
                             assert not app.evaluate("chrome.alarms.get('site-check')")
                 finally:ctx.close()

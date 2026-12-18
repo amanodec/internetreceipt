@@ -1,5 +1,3 @@
-import {civilMinutes} from './core';
-import {difference} from './insights';
 import type { CharacterId } from './characters';
 import type { Voice } from './core';
 import { observation, personality, siteObservation, type Period } from './period';
@@ -26,13 +24,7 @@ export type PublicReceipt = {
   rows:{key:string;ms:number}[]; hiddenMs:number; character?:CharacterId; observation?:string; joke?:string;
 };
 export type PublicPersonality = {mode:'personality'; character:CharacterId};
-export function projectGuess(period:Period,minutes:number,zone:string,art=false){
-  if(period.kind!=='day'||!period.total||!Number.isInteger(minutes)||minutes<0||minutes>civilMinutes(period.date,zone))throw Error('Invalid guess');
-  const character=art?personality(period)?.id:undefined;
-  return {mode:'guess' as const,guess:minutes*60000,total:period.total,ongoing:period.ongoing,
-    difference:difference(period.total,minutes),...(character?{character}:{})};
-}
-export type PublicPrint = PublicReceipt | PublicPersonality | ReturnType<typeof projectGuess>;
+export type PublicPrint = PublicReceipt | PublicPersonality;
 
 export function project(period:Period,selection:Selection,ratio:Ratio,voice:Voice,siteHumor:boolean,excluded:string[]):PublicPrint {
   if(!period.total)throw Error('No recorded browsing time for this period.');
@@ -54,4 +46,4 @@ export function project(period:Period,selection:Selection,ratio:Ratio,voice:Voic
     ...(generic?{observation:generic.text}:{}),...(joke?{joke:joke.text}:{}),
   };
 }
-export const filename=(model:PublicPrint)=>model.mode==='guess'?'internetreceipt-guess.png':model.mode==='personality'?'internetreceipt-personality.png':`internetreceipt-${model.date}-${model.period}.png`;
+export const filename=(model:PublicPrint)=>model.mode==='personality'?'internetreceipt-personality.png':`internetreceipt-${model.date}-${model.period}.png`;

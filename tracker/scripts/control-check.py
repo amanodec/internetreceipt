@@ -218,8 +218,12 @@ def run(pw,binary):
             assert not app.get_by_text('Guess your receipt',exact=True).count()
             for route in ['receipt','guess','direct']:
                 app.goto(root+'options.html#'+route)
+                app.reload()  # Force a new document even for same-document hash navigation.
                 app.get_by_role('heading',name='Private receipt').wait_for()
                 assert not app.get_by_role('button',name='Skip, show receipt').count()
+            assert app.evaluate("chrome.runtime.sendMessage({kind:'read'}).then(r=>r.ok&&!Object.hasOwn(r.report,'guess'))")
+            for command in [{'kind':'guessPreference','enabled':True},{'kind':'open','page':'guess'}]:
+                assert app.evaluate("c=>chrome.runtime.sendMessage(c).then(r=>!r?.ok,()=>true)",command)
             click(app,'Overview')
             assert not app.get_by_role('button',name='Guess first').count()
             click(app,'View receipt');click(app,'Make a shareable receipt')

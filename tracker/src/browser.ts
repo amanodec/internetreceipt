@@ -17,6 +17,7 @@ export interface BrowserPort {
   sample(idle:number):Promise<Sample>;
   threshold(idle:number):void;
   invalidate():void;
+  reminderChanged?():void;
 }
 export const CHECKPOINT='checkpoint';
 export const MAINTENANCE='maintenance';
@@ -47,7 +48,8 @@ export class Chromium implements BrowserPort {
     }
   }
   invalidate(){void chrome.runtime.sendMessage({kind:'invalidate'}).catch(()=>{});}
-  async open(page?:'settings'|'overview'|'receipt'|'weekly'|'guess'|'direct'){
+  reminderChanged(){void chrome.runtime.sendMessage({kind:'reminderChanged'}).catch(()=>{});}
+  async open(page?:'settings'|'overview'|'receipt'|'weekly'|'reminder'){
     const tab=await chrome.tabs.create({url:chrome.runtime.getURL(page?'options.html#'+page:'options.html')});
     if(tab.id!==undefined)this.selfTabs.add(tab.id);
   }

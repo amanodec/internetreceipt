@@ -22,6 +22,7 @@ export class Coordinator {
   private blocked=false;
   private failedReads=0;
   private reminderFence=0;
+  private alertFence=0;
   private reminderCleared=false;
   private reminderProblem=false;
   private lastReminderSync:number|null=null;
@@ -30,7 +31,7 @@ export class Coordinator {
   private load:Promise<void>|null=null;
   constructor(private repo:Repository,private port:BrowserPort,
     private regularTab:(life:Life)=>Promise<boolean> = async()=>false,
-    private openPage:(page?:'settings'|'overview'|'receipt'|'weekly'|'guess'|'direct')=>Promise<void> = async()=>{},private reminder?:ReminderPort,private guard?:GuardPort,private badge?:ToolbarBadge){}
+    private openPage:(page?:'settings'|'overview'|'receipt'|'weekly'|'reminder')=>Promise<void> = async()=>{},private reminder?:ReminderPort,private guard?:GuardPort,private badge?:ToolbarBadge){}
   private guardFailures=0;
   private targetEpoch=0;
   private boundSource?:number;
@@ -55,7 +56,7 @@ export class Coordinator {
         void this.queue(async()=>{
           try{
             if(!current()||!await this.port.permit()||!current())return;
-            const {state}=await this.repo.read();
+            const {state}=await this.read();
             if(!current()||state.status!=='on'||!state.features.badge)return;
             const activity=await this.reconcileWithRetry(this.capture({kind:'refresh'}),true);
             if(retry&&current()&&(activity==='checking'||activity==='no-focus'))schedule(400,false);
@@ -69,7 +70,7 @@ export class Coordinator {
     this.wake=null;this.guard?.changed();
     this.cancelBadgeRecovery();void this.badge?.clear();
     await this.guard?.schedule(null);
-    await this.reminder?.gentle?.(false).catch(()=>{this.reminderProblem=true;});
+    await this.reminder?.gentle?.(false).catch(()=>{});
   }
   private async plan(state:State,days:Days){
     if(!this.guard)return;
@@ -90,10 +91,10 @@ export class Coordinator {
   }
   gentleClicked(){
     return this.queue(async()=>{
-      const {state}=await this.repo.read();
-      if(state.features.alerts&&state.status==='on'&&await this.port.permit()&&await this.reminderAllowed())await this.openPage('overview');
+      const {state}=await this.read();
+      if(state.features.alerts&&state.status==='on'&&await this.port.permit()&&await this.gentleAllowed())await this.openPage('overview');
       await this.reminder?.gentle?.(false);
-    }).catch(()=>{this.reminderProblem=true;});
+    }).catch(()=>{});
   }
   private queue<T>(action:()=>Promise<T>):Promise<T>{
     const work=this.tail.then(action,action);
@@ -118,7 +119,7 @@ export class Coordinator {
     return this.queue(async()=>{
       try{
         if(forceIdle==='locked'||this.mayHaveHelpers&&(invalidTab!==undefined||hint.kind==='uncertain'||hint.kind==='activate'||hint.kind==='focus')){
-          const snap=await this.repo.read(),f=snap.state.features,b=f.pending;
+          const snap=await this.read(),f=snap.state.features,b=f.pending;
           this.mayHaveHelpers=!!b||!!Object.keys(f.helpers).length;
           let dirty=false;
           if(b&&(invalidTab===b.source||life?.event==='close'&&invalidTab===f.helpers[b.window]||hint.kind==='uncertain'||hint.kind==='focus'||forceIdle==='locked'||
@@ -136,7 +137,7 @@ export class Coordinator {
   maintenance(){
     return this.queue(async()=>{
       try{
-        const snap=await this.repo.read();
+        const snap=await this.read();
         const now=this.port.now();
         if(now<snap.state.watermark)throw new ClockRollback('Clock rollback');
         const removed=await this.repo.maintain(snap,dateAt(now,snap.state.zone));
@@ -151,72 +152,82 @@ export class Coordinator {
     if(!this.reminder||this.reminderCleared&&!force)return;
     try{
       await this.reminder.schedule(null);
-      await this.reminder.clear();
+      await this.reminder.indicator(false);
       this.reminderCleared=true;this.lastReminderSync=null;
     }catch{this.reminderProblem=true;}
   }
-  private async reminderAllowed(){
+  private async gentleAllowed(){
     try{return !!this.reminder&&await this.reminder.allowed();}catch{return false;}
   }
   private async syncReminder(state:State,tracking:boolean){
     if(!this.reminder)return;
     if(!state.reminder.enabled||!tracking){await this.clearReminder();return;}
-    if(!await this.reminderAllowed()){
-      this.reminderProblem=true;await this.clearReminder();return;
-    }
     try{
       const now=this.port.now(),today=dateAt(now,state.zone),plan=state.reminder;
       const due=reminderAt(today,plan.minute,state.zone);
       const preserve=due!==null&&plan.lastDate!==today&&now>=due&&now-due<=REMINDER_LATE_LIMIT?due:undefined;
       this.reminderCleared=false;
       await this.reminder.schedule(nextReminder(now,state.zone,plan.minute,plan.lastDate),preserve);
+      await this.reminder.indicator(state.features.reminderPending!==null);
       this.reminderProblem=false;this.lastReminderSync=now;
     }catch{this.reminderProblem=true;}
   }
   reminderAlarm(scheduledTime:number):Promise<void>{
-    const fence=this.fence,reminderFence=this.reminderFence;
-    const current=()=>fence===this.fence&&reminderFence===this.reminderFence&&!this.blocked;
+    const reminderFence=this.reminderFence;
+    const current=()=>reminderFence===this.reminderFence&&!this.blocked;
     return this.queue(async()=>{
       try{
         if(!this.reminder||!current())return;
-        const snap=await this.repo.read(),state=snap.state,plan=state.reminder;
+        const snap=await this.read(),state=snap.state,plan=state.reminder;
         const now=this.port.now(),today=dateAt(now,state.zone);
         const tracking=state.status==='on'&&await this.port.permit();
-        if(!tracking||!plan.enabled||!await this.reminderAllowed()){await this.clearReminder(true);return;}
+        if(!tracking||!plan.enabled){await this.clearReminder(true);return;}
         // A stale alarm, sleep gap, changed time or duplicate cannot disclose a receipt.
         if(now>=state.watermark&&scheduledTime===reminderAt(today,plan.minute,state.zone)&&now>=scheduledTime&&now-scheduledTime<=REMINDER_LATE_LIMIT&&plan.lastDate!==today&&current()){
           const day=(await this.repo.days(snap,[today]))[today];
-          plan.lastDate=today; // Commit the attempt before handing anything to the OS.
-          if(!await this.repo.commit(snap,{},[],current))return;
-          if(day&&total(day)>0&&await this.port.permit()&&await this.reminderAllowed()&&current())await this.reminder.notify();
-        }
-        if(current())await this.syncReminder(state,tracking);
+          plan.lastDate=today;
+          const ready=!!day&&total(day)>0;
+          if(ready)state.features.reminderPending=today;
+          // Persist the daily attempt and the indicator before any popup effect.
+          if(!await this.repo.commit(snap,{},[],current)||!current())return;
+          await this.syncReminder(state,tracking);
+          if(ready&&current()){
+            this.port.reminderChanged?.();
+            const epoch=this.targetEpoch;
+            if(!state.features.pending&&await this.port.permit()&&current())
+              await this.reminder.openPopup(state.idle,()=>current()&&epoch===this.targetEpoch&&dateAt(this.port.now(),state.zone)===today).catch(()=>{});
+          }
+        }else if(current())await this.syncReminder(state,tracking);
       }catch{this.reminderProblem=true;await this.clearReminder(true);}
     });
   }
-  reminderPermissionLost():Promise<void>{
-    this.reminderFence++;
+  gentlePermissionLost():Promise<void>{
+    this.alertFence++;
     return this.queue(async()=>{
-      await this.clearReminder(true);
       await this.reminder?.gentle?.(false).catch(()=>{});
       try{
-        const snap=await this.repo.read();
-        if(snap.state.reminder.enabled||snap.state.features.alerts){snap.state.features.alerts=false;snap.state.reminder.enabled=false;await this.repo.commit(snap,{},[]);this.port.invalidate();}
-      }catch{this.reminderProblem=true;}
+        const snap=await this.read();
+        if(snap.state.features.alerts){snap.state.features.alerts=false;await this.repo.commit(snap,{},[]);this.port.invalidate();}
+      }catch{await this.fault();}
     });
   }
-  reminderClicked():Promise<void>{
-    return this.queue(async()=>{
+  private async read():Promise<Snapshot>{
+    const snap=await this.repo.read(),f=snap.state.features;
+    // A migrated profile may restart between the sealed upgrade and effect cleanup.
+    // Keep the flag until the obsolete notice and unused grant have been retired.
+    if(f.legacyReminderCleanup&&this.reminder){
       try{
-        const snap=await this.repo.read();
-        if(snap.state.reminder.enabled&&snap.state.status==='on'&&await this.port.permit()&&await this.reminderAllowed())await this.openPage('receipt');
-        await this.reminder?.clear();
-      }catch{this.reminderProblem=true;}
-    });
+        await this.reminder.clearLegacy?.();
+        if(!f.alerts)await this.reminder.revoke();
+        f.legacyReminderCleanup=false;
+        await this.repo.commit(snap,{},[]);
+      }catch{f.legacyReminderCleanup=true;}
+    }
+    return snap;
   }
   private async fault(){
     const changed=!this.blocked;
-    this.blocked=true;this.fence++;this.reminderFence++;this.activity='checking';
+    this.blocked=true;this.fence++;this.reminderFence++;this.alertFence++;this.activity='checking';
     await Promise.allSettled([this.port.latch(false),this.port.alarms(false,true),this.cancelEffects(),this.clearReminder(true)]);
     if(changed)this.port.invalidate();
   }
@@ -231,7 +242,7 @@ export class Coordinator {
       if(signal.fence!==this.fence)return null;
       if(error instanceof StaleRevision)return this.reconcile(this.capture({kind:'refresh'}),recoveringBadge);
       if(error instanceof DOMException&&error.name==='QuotaExceededError'){
-        const snap=await this.repo.read();
+        const snap=await this.read();
         const now=this.port.now(),today=dateAt(now,snap.state.zone);
         const days=await this.dates(snap,now,now);
         stop(snap.state,days);this.activity='checking';
@@ -245,7 +256,7 @@ export class Coordinator {
   }
   private async reconcile(signal:Signal,recoveringBadge=false):Promise<Activity|null>{
     await this.trusted();
-    const snap=await this.repo.read(),state=snap.state;
+    const snap=await this.read(),state=snap.state;
     this.mayHaveHelpers=!!state.features.pending||!!Object.keys(state.features.helpers).length;
     const now=this.port.now();
     if(now<state.watermark)throw new ClockRollback('Clock rollback');
@@ -331,7 +342,7 @@ export class Coordinator {
     }
     const current=()=>epoch===this.targetEpoch&&signal.fence===this.fence&&!this.blocked&&dateAt(this.port.now(),state.zone)===f.date;
     if((priorPending||previous)&&!f.pending)this.guard?.changed();
-    if(notify&&current()&&await this.reminderAllowed()&&current())await this.reminder?.gentle?.(true).catch(()=>{this.reminderProblem=true;});
+    if(notify&&current()&&await this.gentleAllowed()&&current())await this.reminder?.gentle?.(true).catch(()=>{});
     if(this.guard&&binding&&this.guardFailures<3&&current()){
       // Wait for rapid focus/URL transitions to settle. Never chase another tab.
       await new Promise(resolve=>setTimeout(resolve,80));
@@ -355,7 +366,7 @@ export class Coordinator {
     }
     await this.plan(state,days).catch(()=>{this.guardFailures++;});
     // Repair an enabled reminder on worker load and at most once per minute of normal sampling.
-    if(state.reminder.enabled&&(this.lastReminderSync===null||end-this.lastReminderSync>=60000||end<this.lastReminderSync))await this.syncReminder(state,true);
+    if(!state.reminder.enabled||this.lastReminderSync===null||removed.length||end-this.lastReminderSync>=60000||end<this.lastReminderSync)await this.syncReminder(state,true);
     if(removed.length)this.port.invalidate();
     this.failedReads=sample?0:this.failedReads+1;
     if(this.failedReads>=3)throw Error('Observation failed');
@@ -365,10 +376,11 @@ export class Coordinator {
     if(command.kind==='popupClosed'){this.recoverBadge();return Promise.resolve({ok:true});}
     const epoch=this.targetEpoch;
     const stops=command.kind==='pause'||command.kind==='reset';
-    const changes=stops||['start','resume','exclude','include','estimate','delete','retention','archive','preferences','rule','guessPreference','badgePreference'].includes(command.kind);
+    const changes=stops||['start','resume','exclude','include','estimate','delete','retention','archive','preferences','rule','badgePreference'].includes(command.kind);
     if(changes){this.cancelBadgeRecovery();void this.badge?.clear();this.fence++;this.sequence++;this.activity='checking';this.port.invalidate();}
-    if(command.kind==='reminder'||command.kind==='alerts'||stops||command.kind==='delete')this.reminderFence++;
-    const reminderFence=this.reminderFence;
+    if(command.kind==='reminder'||stops||command.kind==='delete')this.reminderFence++;
+    if(command.kind==='alerts'||stops)this.alertFence++;
+    const reminderFence=this.reminderFence,alertFence=this.alertFence;
     // Begin the independent durable stop immediately, even if a sample is in flight.
     const latch=stops?this.port.latch(false).then(()=>true,()=>false):null;
     const fence=this.fence;
@@ -386,17 +398,37 @@ export class Coordinator {
         }
         if(command.kind==='reminder'){
           if(!this.reminder)return {ok:false,error:'reminder-failed'};
-          const snap=await this.repo.read(),state=snap.state;
+          const snap=await this.read(),state=snap.state;
           if(!state.consent||reminderFence!==this.reminderFence)return {ok:false,error:'invalid'};
-          if(command.enabled&&!await this.reminderAllowed())return {ok:false,error:'reminder-permission'};
+          if(!command.enabled||command.minute!==state.reminder.minute)state.features.reminderPending=null;
           state.reminder={...state.reminder,enabled:command.enabled,minute:command.minute};
           if(!await this.repo.commit(snap,{},[],()=>reminderFence===this.reminderFence))return {ok:false,error:'reminder-failed'};
           if(command.enabled)await this.syncReminder(state,state.status==='on'&&!this.blocked&&await this.port.permit());
-          else{await this.clearReminder(true);if(!state.features.alerts)await this.reminder.revoke();}
+          else await this.clearReminder(true);
           this.port.invalidate();
           return {ok:true,report:await this.report()};
         }
-        if(command.kind==='open'){await this.openPage(command.page);return {ok:true};}
+        if(command.kind==='open'){
+          const page=command.page;
+          if(page==='receipt'){
+            const {state}=await this.read();
+            if(state.features.reminderPending&&state.status==='on'&&await this.port.permit()){
+              await this.openPage('reminder');return {ok:true};
+            }
+          }
+          await this.openPage(page);return {ok:true};
+        }
+        if(command.kind==='receiptViewed'){
+          const snap=await this.read(),state=snap.state;
+          if(!this.blocked&&state.status==='on'&&state.features.reminderPending===command.date&&await this.port.permit()){
+            state.features.reminderPending=null;
+            if(await this.repo.commit(snap,{},[],()=>reminderFence===this.reminderFence&&fence===this.fence)){
+              await this.reminder?.indicator(false).catch(()=>{this.reminderProblem=true;this.lastReminderSync=null;});
+              this.port.reminderChanged?.();
+            }
+          }
+          return {ok:true};
+        }
         if(command.kind==='read'){
           const signal=this.capture({kind:'refresh'});
           const activity=await this.reconcileWithRetry(signal);
@@ -420,7 +452,7 @@ export class Coordinator {
             opens:days.reduce((n,d)=>n+d.opens,0),closes:days.reduce((n,d)=>n+d.closes,0),
             siteCount:new Set(days.flatMap(d=>Object.keys(d.sites))).size,visits:days.reduce((n,d)=>n+Object.values(d.sites).reduce((v,s)=>v+s.visits,0),0),longest:Math.max(...days.map(d=>d.longest))}};
         }
-        const snap=await this.repo.read(),state=snap.state,now=this.port.now();
+        const snap=await this.read(),state=snap.state,now=this.port.now();
         if(now<state.watermark&&command.kind!=='pause')return {ok:false,error:'clock'};
         const days=await this.dates(snap,now,now);
         const removed=await this.repo.maintain(snap,dateAt(now,state.zone));
@@ -458,17 +490,17 @@ export class Coordinator {
         }
         if(command.kind==='alerts'){
           if(!state.consent||command.enabled&&!hasGentle(f))return {ok:false,error:'invalid'};
-          if(command.enabled&&!await this.reminderAllowed())return {ok:false,error:'reminder-permission'};
+          if(command.enabled&&!await this.gentleAllowed())return {ok:false,error:'reminder-permission'};
           f.alerts=command.enabled;
-          if(!await this.repo.commit(snap,days,removed,()=>reminderFence===this.reminderFence))return {ok:false,error:'stale'};
+          if(!await this.repo.commit(snap,days,removed,()=>alertFence===this.alertFence))return {ok:false,error:'stale'};
           if(!command.enabled){
             await this.reminder?.gentle?.(false);
-            if(!state.reminder.enabled)await this.reminder?.revoke();
+            await this.reminder?.revoke();
           }
           this.port.invalidate();return {ok:true,report:await this.report()};
         }
         if(command.kind==='pause'){
-          const first=await latch;clearVisits(f);await this.cancelEffects();
+          const first=await latch;clearVisits(f);f.reminderPending=null;await this.cancelEffects();
           stop(state,days);
           if(state.consent)state.status='paused';
           for(const d of Object.keys(days))if(d<addDates(dateAt(now,state.zone),1-state.retention))delete days[d];
@@ -516,8 +548,6 @@ export class Coordinator {
             stop(state,days);
           }else if(command.kind==='badgePreference'){
             f.badge=command.enabled;
-          }else if(command.kind==='guessPreference'){
-            f.guess=command.enabled;state.generation++;
           }else if(command.kind==='retention'){
             state.retention=command.days;
             removed.push(...await this.repo.maintain(snap,dateAt(now,state.zone)));
@@ -537,7 +567,7 @@ export class Coordinator {
             delete state.summaryRefs[command.date];if(snap.pending)delete snap.pending[command.date];
             stop(state,days);
             delete days[command.date];
-            if(command.date===dateAt(now,state.zone))await this.reminder?.clear().catch(()=>{});
+            if(f.reminderPending===command.date){f.reminderPending=null;this.lastReminderSync=null;}
           }else{
             if(command.kind==='exclude'||command.kind==='include'){
               const key=exclusionKey(command.key);
@@ -556,7 +586,7 @@ export class Coordinator {
           await this.repo.commit(snap,days,removed);
           if(wasAlert&&!f.alerts){
             await this.reminder?.gentle?.(false);
-            if(!state.reminder.enabled)await this.reminder?.revoke();
+            await this.reminder?.revoke();
           }
           if(fence===this.fence){
             this.fence++;
@@ -573,7 +603,7 @@ export class Coordinator {
     });
   }
   private async report(requested?:string,week=false):Promise<Report>{
-    const snap=await this.repo.read(),s=snap.state;
+    const snap=await this.read(),s=snap.state;
     const now=this.port.now();
     if(now<s.watermark)throw new ClockRollback('Clock rollback');
     const today=dateAt(now,s.zone), date=requested??today;
@@ -593,9 +623,9 @@ export class Coordinator {
     return {status:s.status,zone:s.zone,idle:s.idle,audio:s.audio,exclusions:s.exclusions,
       today,dates:Object.keys(s.refs).sort().reverse(),day:d,retention:s.retention,archiveStart:s.archiveStart,archiveDates:Object.keys(s.summaryRefs).sort().reverse(),theme:s.theme,voice:s.voice,siteHumor:s.siteHumor,periodDays:current.flatMap(d=>day[d]?[day[d]]:[]),previousDays:previous.flatMap(d=>day[d]?[day[d]]:[]),cutoff:quarterAt(now,s.zone),recapReady:recapDates.filter(d=>day[d]&&total(day[d]!)>0).length>=3,revision:snap.revision,generation:s.generation,
       comparison:d&&y?compare(d,y,date===today?quarterAt(now,s.zone):96,s.zone):null,
-      guess:s.features.guess,alerts:s.features.alerts,badge:s.features.badge,gentle:hasGentle(s.features),guardProblem:this.guardFailures>=3,
+      alerts:s.features.alerts,badge:s.features.badge,gentle:hasGentle(s.features),guardProblem:this.guardFailures>=3,
       reachedSite:foreground&&currentRule?.mode==='Gentle'&&currentRule.noticed?foreground:null,
-      reminderEnabled:s.reminder.enabled,reminderMinute:s.reminder.minute,reminderAvailable:s.reminder.enabled&&!this.reminderProblem&&await this.reminderAllowed(),
+      reminderEnabled:s.reminder.enabled,reminderMinute:s.reminder.minute,reminderAvailable:s.reminder.enabled&&!this.reminderProblem,reminderPending:s.status==='on'?s.features.reminderPending:null,
       activity:s.status==='on'?this.activity:null};
   }
 }

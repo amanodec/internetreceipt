@@ -21,8 +21,8 @@ function keys(value:Record<string,unknown>,expected:string){
 }
 const schema2Keys='schema rules consent status zone idle audio exclusions version generation nonce watermark cursor recent refs retention archiveStart summaryRefs theme voice siteHumor';
 export function validFeatures(f:unknown,excluded:string[]){
-  if(!record(f)||!keys(f,'version guess alerts badge date rules pending helpers')||f.version!==2||
-    typeof f.guess!=='boolean'||typeof f.alerts!=='boolean'||typeof f.badge!=='boolean'||!(f.date===null||date(f.date))||
+  if(!record(f)||!keys(f,'version alerts badge reminderPending legacyReminderCleanup date rules pending helpers')||f.version!==4||
+    typeof f.alerts!=='boolean'||typeof f.badge!=='boolean'||typeof f.legacyReminderCleanup!=='boolean'||!(f.reminderPending===null||date(f.reminderPending))||!(f.date===null||date(f.date))||
     !record(f.rules)||Object.keys(f.rules).length>500||!record(f.helpers)||Object.keys(f.helpers).length>500||
     !Object.entries(f.helpers).every(([w,t])=>/^\d+$/.test(w)&&integer(t)))return false;
   let gentle=false;
@@ -74,7 +74,8 @@ function validState(s:unknown):s is State{
   if(!validFeatures(s.features,s.exclusions))return false;
   const f=s.features as State['features'];
   if(s.status!=='on'&&(f.pending||Object.values(f.rules).some(rule=>rule.choice)))return false;
-  if(!s.consent&&(f.guess||f.alerts||f.badge||Object.keys(f.rules).length))return false;
+  if(f.reminderPending!==null&&(s.status!=='on'||!s.reminder.enabled||!s.refs[f.reminderPending]||typeof s.reminder.lastDate!=='string'||f.reminderPending>s.reminder.lastDate))return false;
+  if(!s.consent&&(f.alerts||f.badge||Object.keys(f.rules).length))return false;
   const c=s.cursor;
   if(c===null)return true;
   if(s.status!=='on'||!record(c)||!keys(c,'end candidate mode soundSince date stretch visited coverageStart')||
@@ -155,14 +156,19 @@ export class Repository {
     const prior=record(state)&&state.schema===3&&keys(state,schema2Keys+' reminder');
     if(legacy)state={...initial(),...state as object,schema:4,voice:'off',siteHumor:false};
     else if(beforeReminder)state={...state as object,schema:4,features:initial().features,reminder:initial().reminder};
-    else if(prior)state={...state as object,schema:4,features:initial().features};
-    const priorFeatures=record(state)&&state.schema===4&&record(state.features)&&state.features.version===1&&
-      keys(state.features,'version guess alerts date rules pending helpers');
-    if(priorFeatures&&record(state)&&record(state.features))state={...state,features:{...state.features,version:2,badge:false}};
+    else if(prior)state={...state as object,schema:4,features:{...initial().features,legacyReminderCleanup:true}};
+    const priorFeatures=record(state)&&state.schema===4&&record(state.features)&&
+      (state.features.version===1&&keys(state.features,'version guess alerts date rules pending helpers')||
+       state.features.version===2&&keys(state.features,'version guess alerts badge date rules pending helpers')||
+       state.features.version===3&&keys(state.features,'version alerts badge date rules pending helpers'));
+    if(priorFeatures&&record(state)&&record(state.features)){
+      const {guess,version,...features}=state.features;
+      if(version!==3&&(typeof guess!=='boolean'||!state.consent&&guess))throw Error('Unsupported or invalid control');
+      state={...state,features:{...features,version:4,reminderPending:null,legacyReminderCleanup:true,badge:version===1?state.consent===1:features.badge}};
+    }
     if(!validState(state))throw Error('Unsupported or invalid control');
-    // Users without a previous badge setting receive the new default after tracking consent.
-    // Feature version two already has a saved choice and is left untouched.
-    if(legacy||beforeReminder||prior||priorFeatures)state.features.badge=state.consent===1;
+    // Users without a previous badge setting receive the default after tracking consent.
+    if(legacy||beforeReminder||prior)state.features.badge=state.consent===1;
     const snapshot={revision:meta.revision,key,state};
     if(legacy||beforeReminder||prior){
       const days=state.cursor?await this.days(snapshot,[state.cursor.date]):{};
@@ -170,7 +176,7 @@ export class Repository {
       state.cursor=null;state.recent=[];state.generation++;
       await this.commit(snapshot,days,[]);
     }else if(priorFeatures){
-      // Adding a presentation preference does not change the accounting cursor.
+      // Presentation migrations do not change the accounting cursor.
       await this.commit(snapshot,{},[]);
     }
     return snapshot;
