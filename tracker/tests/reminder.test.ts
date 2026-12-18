@@ -62,6 +62,34 @@ it('starts off, delivers once without notification permission, and acknowledges 
   expect(reminder.scheduled).toBe(Date.UTC(2026,11,18,14,30));
   await c.command({kind:'reminder',enabled:false,minute:1200});expect(reminder.scheduled).toBeNull();
 });
+it('re-arms a future time on the same date for private testing, once per selected alarm',async()=>{
+  const {repo,browser,reminder,coordinator:c,date}=await setup();
+  await c.command({kind:'reminder',enabled:true,minute:1320});
+  const first=reminder.scheduled!;
+  browser.clock=first;
+  await c.reminderAlarm(first);
+  expect(reminder.popups).toBe(1);
+  expect(reminder.shown).toBe(true);
+  await c.command({kind:'reminder',enabled:true,minute:1330});
+  const second=reminder.scheduled!;
+  expect(second).toBe(first+10*60000);
+  expect(reminder.shown).toBe(false);
+  expect((await repo.read()).state.reminder.lastDate).toBeNull();
+  await c.reminderAlarm(first);
+  expect(reminder.popups).toBe(1);
+  expect(reminder.scheduled).toBe(second);
+  browser.clock=second;
+  await c.reminderAlarm(second);
+  await c.reminderAlarm(second);
+  expect(reminder.popups).toBe(2);
+  expect((await repo.read()).state.reminder.lastDate).toBe(date);
+  await c.command({kind:'reminder',enabled:true,minute:1330});
+  expect(reminder.scheduled).toBe(second+24*60*60000);
+  await c.command({kind:'reminder',enabled:false,minute:1340});
+  await c.command({kind:'reminder',enabled:true,minute:1340});
+  expect(reminder.scheduled).toBe(second+10*60000);
+});
+
 it('clears the reminder on pause and reset, and repairs it on resume independently of permission',async()=>{
   const {repo,browser,reminder,coordinator:c}=await setup();reminder.permission=true;
   await c.command({kind:'reminder',enabled:true,minute:1320});const alarm=reminder.scheduled!;

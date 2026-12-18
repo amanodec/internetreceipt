@@ -17,7 +17,7 @@ export function ReminderSettings({enabled,minute,available,paused,zone,busy,chan
     <h3>Receipt reminder</h3>
     <p>At the time you choose, an orange dot marks your receipt until you view it. InternetReceipt can also open a small toolbar popup once when you’re actively browsing.</p>
     <label className="label reminder-time">Reminder time<input type="time" value={time} onChange={event=>setTime(event.target.value)} disabled={busy} required/></label>
-    <p className="quiet small">Reporting time zone {zone}. Reminders appear once a day with recorded browsing time while tracking is on. Pin InternetReceipt to keep the dot visible.</p>
+    <p className="quiet small">Reporting time zone {zone}. Reminders need recorded browsing time while tracking is on. For testing, save a new future time to receive another reminder today. Pin InternetReceipt to keep the dot visible.</p>
     <div className="actions">
       <button className="button secondary" disabled={busy||selected===null} onClick={()=>change(!enabled,selected!)}>{enabled?'Disable reminder':'Enable reminder'}</button>
       {changed&&<button className="button secondary" disabled={busy} onClick={()=>change(enabled,selected!)}>Save time</button>}

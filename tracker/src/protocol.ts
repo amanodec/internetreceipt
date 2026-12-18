@@ -3,6 +3,7 @@ import { exclusionKey } from './site';
 import { characters, type CharacterId } from './characters';
 import { validDay } from "./repository";
 import { validReminderMinute } from "./reminder";
+import {validRecovery,type RecoveredReceipt} from './recovery';
 
 import type { Day, State, Retention, Voice, Theme } from './core';
 
@@ -27,19 +28,21 @@ export type Command =
   | {kind:'export'; date:string; generation:number; week?:true; includeCharacter?:true};
 export const activities=['active','audio','idle','no-focus','no-site','excluded','locked','checking'] as const;
 export type Activity=typeof activities[number];
+export const REPORT_PROTOCOL=5;
 export type Report = {
+  workerProtocol:typeof REPORT_PROTOCOL;
   status:State['status']; zone:string; idle:number; audio:boolean; exclusions:string[];
   today:string; dates:string[]; day:Day|null; revision:number; generation:number;
   comparison:{from:number;to:number;delta:number}|null;
   activity:Activity|null; retention:Retention; archiveStart:string|null; archiveDates:string[]; theme:Theme; voice:Voice; siteHumor:boolean;
   alerts:boolean;badge:boolean;gentle:boolean;reachedSite:string|null;guardProblem:boolean;reminderEnabled:boolean; reminderMinute:number; reminderAvailable:boolean; reminderPending:string|null;
-  periodDays:Day[]; previousDays:Day[]; cutoff:number; recapReady:boolean;
+  periodDays:Day[]; previousDays:Day[]; cutoff:number; recapReady:boolean; recovery:RecoveredReceipt|null;
 };
 export type Numbers = {
   date:string; end?:string; cutoff:number; partial:boolean; total:number; opens:number; closes:number;
   siteCount:number; visits:number; longest:number; character?:CharacterId;
 };
-export type Response = {ok:true; directory?:Directory; slip?:Slip; report?:Report; numbers?:Numbers} | {ok:false;error:'interrupted'|'stop-failed'|'invalid'|'clock'|'stale'|'reminder-permission'|'reminder-failed'};
+export type Response = {ok:true; directory?:Directory; slip?:Slip; report?:Report; numbers?:Numbers; updatePending?:true} | {ok:false;error:'interrupted'|'worker-unavailable'|'stop-failed'|'invalid'|'clock'|'stale'|'reminder-permission'|'reminder-failed'};
 const dateOk=(d:unknown)=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
 const mondayOk=(d:unknown)=>dateOk(d)&&new Date(String(d)+'T00:00:00Z').getUTCDay()===1;
 const retentionOk=(v:unknown)=>[7,30,90,365].includes(v as number);
@@ -79,7 +82,7 @@ const nonnegative=(value:unknown)=>Number.isSafeInteger(value)&&Number(value)>=0
 export function validResponse(value:unknown):value is Response {
   if(!value||typeof value!=='object')return false;
   const r=value as Record<string,unknown>;
-  if(r.ok===false)return ['interrupted','stop-failed','invalid','clock','stale','reminder-permission','reminder-failed'].includes(String(r.error));
+  if(r.ok===false)return ['interrupted','worker-unavailable','stop-failed','invalid','clock','stale','reminder-permission','reminder-failed'].includes(String(r.error));
   if(r.ok!==true)return false;
   if(r.directory!==undefined){
     const d=r.directory as Directory;
@@ -97,7 +100,7 @@ export function validResponse(value:unknown):value is Response {
   }
   if(r.report!==undefined){
     const p=r.report as Partial<Report>|null;
-    if(!p||!['off','on','paused'].includes(String(p.status))||typeof p.zone!=='string'||!idleOk(p.idle)||
+    if(!p||p.workerProtocol!==REPORT_PROTOCOL||!(p.recovery===null||validRecovery(p.recovery))||!['off','on','paused'].includes(String(p.status))||typeof p.zone!=='string'||!idleOk(p.idle)||
       typeof p.audio!=='boolean'||!dateOk(p.today)||!Array.isArray(p.dates)||!p.dates.every(dateOk)||
       !Array.isArray(p.exclusions)||!p.exclusions.every(k=>typeof k==='string')||
       !retentionOk(p.retention)||!(p.archiveStart===null||dateOk(p.archiveStart))||!Array.isArray(p.archiveDates)||!p.archiveDates.every(dateOk)||!themeOk(p.theme)||!voiceOk(p.voice)||typeof p.siteHumor!=='boolean'||
@@ -114,4 +117,19 @@ export function validResponse(value:unknown):value is Response {
     }
   }
   return true;
+}
+
+// Older workers may survive an unpacked extension reload. Adapt only a complete,
+// valid earlier receipt report for read-only display; never accept its mutations
+// as the current reminder protocol.
+export function previousReminderResponse(value:unknown):Report|null{
+  if(!value||typeof value!=='object')return null;
+  const response=value as Record<string,unknown>;
+  const report=response.report;
+  if(response.ok!==true||!report||typeof report!=='object')return null;
+  const prior=report as Record<string,unknown>;
+  if(Object.hasOwn(prior,'workerProtocol')&&prior.workerProtocol!==2&&prior.workerProtocol!==3&&prior.workerProtocol!==4)return null;
+  const recovery=prior.workerProtocol===3||prior.workerProtocol===4?prior.recovery:null;
+  const adapted={...response,report:{reminderPending:null,...prior,recovery,workerProtocol:REPORT_PROTOCOL}};
+  return validResponse(adapted)&&adapted.ok?adapted.report??null:null;
 }

@@ -10,7 +10,7 @@ const frame:BadgeFrame={cursor:{end:start,candidate:site,mode:'active',soundSinc
 
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
 
-it.each([[0,'0s'],[29999,'29s'],[59999,'59s'],[60000,'1m'],[3599999,'59m'],[3600000,'1h'],[108000000,'30h']] as const)('uses compact cumulative units for %s ms', (ms,text)=>expect(badgeText(ms)).toBe(text));
+it.each([[0,'0s'],[29999,'29s'],[59999,'59s'],[60000,'1m'],[3599999,'59m'],[3600000,'1h'],[3959999,'1h'],[3960000,'1.1h'],[4320000,'1.2h'],[7199999,'1.9h'],[7200000,'2h'],[7560000,'2.1h'],[35999999,'9.9h'],[36000000,'10h'],[108000000,'30h']] as const)('uses compact cumulative units for %s ms', (ms,text)=>expect(badgeText(ms)).toBe(text));
 
 it('previews the same verified tail as the accounting reducer without mutating the anchor',()=>{
   const state=initial('UTC');state.status='on';state.consent=1;state.nonce='session';state.cursor=structuredClone(frame.cursor);
@@ -52,6 +52,19 @@ it('ticks seconds, follows new frames and rejects an in-flight tick after cleari
   await vi.advanceTimersByTimeAsync(1000);
   expect(paint).toHaveBeenLastCalledWith(null);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('repaints at a tenth-hour boundary using only the verified live tail',async()=>{
+  vi.useFakeTimers();vi.setSystemTime(start);
+  const paint=vi.fn(async()=>{});
+  const badge=new ToolbarBadge({now:()=>Date.now(),permit:async()=>true,sample:async()=>sample},{paint});
+  await badge.update({...frame,used:4319000});
+  expect(paint).toHaveBeenLastCalledWith({tab:1,text:'1.1h'});
+  await vi.advanceTimersByTimeAsync(999);
+  expect(paint).toHaveBeenLastCalledWith({tab:1,text:'1.1h'});
+  await vi.advanceTimersByTimeAsync(1);
+  expect(paint).toHaveBeenLastCalledWith({tab:1,text:'1.2h'});
+  await badge.clear();
 });
 
 it('clears at the reporting midnight and requests ordinary reconciliation for the new day',async()=>{

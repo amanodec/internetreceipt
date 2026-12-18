@@ -2,10 +2,11 @@ import { modes, validMinutes, MINUTE } from './policy';
 import { canonicalSite, RULES } from './site';
 import { addDates, initial, prune, total, type Day, type Days, type State } from './core';
 import { summarize, type DailySummary } from './summary';
+import { validRecovery, type RecoveredReceipt } from './recovery';
 
 const DB_VERSION=1;
 type Sealed={iv:Uint8Array<ArrayBuffer>;bytes:ArrayBuffer};
-type Snapshot={revision:number;key:CryptoKey;state:State;pending?:Record<string,DailySummary>;today?:string};
+type Snapshot={revision:number;key:CryptoKey;state:State;pending?:Record<string,DailySummary>;today?:string;recovery?:RecoveredReceipt};
 type Meta={schema:1;revision:number};
 export class StaleRevision extends Error {}
 const integer=(value:unknown):value is number=>Number.isSafeInteger(value)&&Number(value)>=0;
@@ -141,9 +142,9 @@ export class Repository {
     const db=await this.db();
     const tx=db.transaction('sealed','readonly');
     const done=complete(tx),store=tx.objectStore('sealed');
-    const [meta,key,control,count]=await Promise.all([
+    const [meta,key,control,count,recovered]=await Promise.all([
       request<Meta|undefined>(store.get('meta')),request<CryptoKey|undefined>(store.get('key')),
-      request<Sealed|undefined>(store.get('control')),request(store.count()),done,
+      request<Sealed|undefined>(store.get('control')),request(store.count()),request<Sealed|undefined>(store.get('recovery')),done,
     ]);
     if(count===0){
       const newKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
@@ -166,16 +167,26 @@ export class Repository {
       if(version!==3&&(typeof guess!=='boolean'||!state.consent&&guess))throw Error('Unsupported or invalid control');
       state={...state,features:{...features,version:4,reminderPending:null,legacyReminderCleanup:true,badge:version===1?state.consent===1:features.badge}};
     }
+    // The initial private 0.5.7 build briefly used the same feature version
+    // before adding the resumable legacy grant cleanup flag. Decode that exact
+    // authenticated shape without discarding a pending reminder or any history.
+    const earlyReminder=record(state)&&state.schema===4&&record(state.features)&&state.features.version===4&&keys(state.features,'version alerts badge reminderPending date rules pending helpers');
+    if(earlyReminder&&record(state)&&record(state.features))state={...state,features:{...state.features,legacyReminderCleanup:true}};
     if(!validState(state))throw Error('Unsupported or invalid control');
     // Users without a previous badge setting receive the default after tracking consent.
     if(legacy||beforeReminder||prior)state.features.badge=state.consent===1;
-    const snapshot={revision:meta.revision,key,state};
+    const snapshot:Snapshot={revision:meta.revision,key,state};
+    if(recovered!==undefined){
+      const recovery=await unseal(key,'recovery',recovered);
+      if(!state.consent||!validRecovery(recovery))throw Error('Invalid recovered receipt');
+      snapshot.recovery=recovery;
+    }
     if(legacy||beforeReminder||prior){
       const days=state.cursor?await this.days(snapshot,[state.cursor.date]):{};
       for(const day of Object.values(days))day.partial=true;
       state.cursor=null;state.recent=[];state.generation++;
       await this.commit(snapshot,days,[]);
-    }else if(priorFeatures){
+    }else if(priorFeatures||earlyReminder){
       // Presentation migrations do not change the accounting cursor.
       await this.commit(snapshot,{},[]);
     }
@@ -222,6 +233,9 @@ export class Repository {
       for(const d of Object.values(days))snapshot.pending[d.date]=summarize(d);
     }
     const removed=prune(s,today);
+    if(snapshot.recovery&&snapshot.recovery.date<addDates(today,1-s.retention)){
+      delete snapshot.recovery;removed.push('recovery');
+    }
     for(const [date,id] of Object.entries(s.summaryRefs))if(date<first){removed.push(id);delete s.summaryRefs[date];}
     return removed;
   }
@@ -245,6 +259,9 @@ export class Repository {
     const entries=await Promise.all(Object.values(days).map(async d=>{
       const id=state.refs[d.date];return [id,await seal(key,'day:'+id,d)] as const;
     }));
+    const recovery=snapshot.recovery;
+    if(recovery&&(!state.consent||!validRecovery(recovery)))throw Error('Invalid recovered receipt');
+    const sealedRecovery=recovery?await seal(key,'recovery',recovery):null;
     const control=await seal(key,'control',state);
     if(!guard())return false;
     const db=await this.db(),tx=db.transaction('sealed','readwrite'),done=complete(tx),store=tx.objectStore('sealed');
@@ -258,6 +275,7 @@ export class Repository {
       if(create)store.put(key,'key');
       for(const id of removed)store.delete(id);
       for(const [id,value] of [...entries,...archived])store.put(value,id);
+      if(sealedRecovery)store.put(sealedRecovery,'recovery');
       store.put(control,'control');
       store.put({schema:1,revision:revision+1},'meta');
     };

@@ -3,7 +3,7 @@ export default defineConfig({
   manifest: {
     name:'InternetReceipt · Private build',
     description:'Your internet, itemized. Private local daily and weekly browsing estimates.',
-    version:'0.5.7',
+    version:'0.5.12',
     minimum_chrome_version:'120',
     permissions:['tabs','idle','storage','alarms','favicon'],
     optional_permissions:['notifications'],

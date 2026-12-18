@@ -154,3 +154,22 @@ it.each([1,2,3] as const)('migrates feature version %s without losing existing d
   expect(upgraded.revision).toBe(snapshot.revision+1);
   expect((await repo.read()).revision).toBe(upgraded.revision);
 });
+
+
+it('recovers an early feature-version-four reminder record missing the later cleanup flag',async()=>{
+  const name=crypto.randomUUID(),repo=new Repository(name),snapshot=await repo.read();
+  const day=newDay('2026-12-18',1);day.sites['example.com']={ms:1000,visits:1};day.buckets[0]=1000;
+  snapshot.state.status='on';snapshot.state.consent=1;
+  snapshot.state.reminder={enabled:true,minute:1300,lastDate:day.date};
+  snapshot.state.features.reminderPending=day.date;
+  await repo.commit(snapshot,{[day.date]:day},[]);
+  const {legacyReminderCleanup,...earlyFeatures}=snapshot.state.features;
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...snapshot.state,features:earlyFeatures})));
+  await rawEdit(name,store=>store.put({iv,bytes},'control'));
+  const recovered=await repo.read();
+  expect(recovered.state.features.reminderPending).toBe(day.date);
+  expect(recovered.state.features.legacyReminderCleanup).toBe(true);
+  expect(recovered.state.reminder).toEqual(snapshot.state.reminder);
+  expect((await repo.days(recovered,[day.date]))[day.date]).toEqual(day);
+});

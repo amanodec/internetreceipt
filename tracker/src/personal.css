@@ -1904,3 +1904,14 @@ dialog.controls{max-height:90dvh;overflow:auto}
 .receipt-nudge strong{display:block;font-size:1.1rem;line-height:1.25;margin-bottom:4px}
 .receipt-nudge-dot{width:10px;height:10px;flex:0 0 10px;border-radius:50%;background:var(--accent);border:1px solid var(--ink);margin-top:5px}
 .popup .nudge-summary{display:block;margin:10px auto 0;font-size:.8125rem}
+
+.recovery-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.75rem}
+.recovery-table th,.recovery-table td{padding:7px 3px;text-align:right;border-bottom:1px solid #d8d4c8;overflow-wrap:anywhere}
+.recovery-table th:first-child{text-align:left;width:38%;font-weight:500}
+.recovery-table th:nth-child(2){width:15%}
+.recovery-table th:nth-child(3){width:26%}
+.recovery-table th:nth-child(4){width:21%}
+.recovery-table thead th{font-size:.68rem;vertical-align:bottom}
+.recovery-table td{font-variant-numeric:tabular-nums}
+.recovery-paper .paper-total{font-size:.9rem;margin:10px 0}
+.recovery-paper .paper-total strong{font-size:1.45rem}

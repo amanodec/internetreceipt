@@ -4,6 +4,7 @@ import { Coordinator } from '../src/coordinator';
 import { Repository } from '../src/repository';
 import type { BrowserPort, Sample } from '../src/browser';
 import { total } from '../src/core';
+import { previousReminderResponse, validCommand, validResponse } from '../src/protocol';
 
 class FakeBrowser implements BrowserPort {
   clock=Date.UTC(2026,11,17,10);
@@ -83,8 +84,15 @@ it('drops continuity after browser restart and a missing latch', async()=>{
   expect(read.ok&&read.report?.day&&total(read.report.day)).toBe(20000);
   browser.permitted=false;
   const before=browser.queries;
-  expect((await new Coordinator(repo,browser).command({kind:'read'})).ok).toBe(false);
-  expect(browser.queries).toBe(before);
+  const recovered=new Coordinator(repo,browser);
+  const paused=await recovered.command({kind:'read'});
+  expect(paused.ok&&paused.report?.status).toBe('paused');
+  expect(paused.ok&&paused.report?.day&&total(paused.report.day)).toBe(20000);
+  expect(browser.queries).toBe(before);expect(browser.permitted).toBe(false);
+  expect((await repo.read()).state.cursor).toBeNull();
+  browser.clock+=30000;await recovered.command({kind:'resume'});
+  browser.clock+=10000;const later=await recovered.command({kind:'read'});
+  expect(later.ok&&later.report?.day&&total(later.report.day)).toBe(30000);
 });
 
 it('reports a failed durable latch write and persists the independent paused state',async()=>{
@@ -360,4 +368,48 @@ it('recovers a badge after popup dismissal without an activation event and stops
   await new Promise(resolve=>setTimeout(resolve,650));
   expect(browser.queries).toBe(before);expect(text).toBeNull();
   await badge.clear();
+});
+
+
+it('recognizes only a valid earlier reminder report, keeping the current protocol strict',async()=>{
+  const {browser,coordinator:c}=setup();
+  await c.command({kind:'start',idle:180,audio:true,exclusions:[]});
+  browser.clock+=10000;
+  const current=await c.command({kind:'read'});
+  expect(validResponse(current)).toBe(true);
+  if(!current.ok||!current.report)throw Error('Synthetic report missing');
+  const {workerProtocol,reminderPending,...older}=current.report;
+  const old={ok:true,report:older};
+  expect(validResponse(old)).toBe(false);
+  expect(previousReminderResponse(old)).toEqual({...current.report,reminderPending:null});
+  expect(previousReminderResponse({ok:true,report:{...older,reminderPending:'2026-12-17'}})?.reminderPending).toBe('2026-12-17');
+  expect(previousReminderResponse({ok:true,report:{...older,day:{...older.day,sites:{invalid:{ms:-1,visits:1}}}}})).toBeNull();
+  expect(previousReminderResponse({ok:true,report:{...older,workerProtocol:99}})).toBeNull();
+});
+
+it('preserves a saved recovery after importer removal and erases it with the date', async()=>{
+  const {repo,browser,coordinator:c}=setup();
+  const recovery={version:1 as const,date:'2026-12-17',zone:'Asia/Calcutta',foreground:'2m',estimate:'3m',
+    rows:[{key:'example.com',visits:2,foreground:'2m',estimate:'3m'}]};
+  await c.command({kind:'start',idle:180,audio:true,exclusions:[]});
+  const zone=(await repo.read()).state.zone;
+  recovery.zone=zone;
+  browser.clock+=60000;
+  await c.command({kind:'read'});
+  const before=await c.command({kind:'read'});
+  expect(before.ok&&before.report?.day&&total(before.report.day)).toBe(60000);
+  // Fixture for the already attached, encrypted record written by 0.5.10.
+  const saved=await repo.read();saved.recovery=recovery;
+  await repo.commit(saved,{},[]);
+  const loaded=await new Coordinator(repo,browser).command({kind:'read'});
+  expect(loaded.ok&&loaded.report?.recovery).toEqual(recovery);
+  expect(loaded.ok&&loaded.report?.day&&total(loaded.report.day)).toBe(60000);
+  if(!loaded.ok||!loaded.report)throw Error('Synthetic recovery missing');
+  const stale={ok:true,report:{...loaded.report,workerProtocol:3}};
+  expect(validResponse(stale)).toBe(false);
+  expect(previousReminderResponse(stale)?.recovery).toEqual(recovery);
+  expect(previousReminderResponse({ok:true,report:{...loaded.report,workerProtocol:3,recovery:{...recovery,rows:[]}}})).toBeNull();
+  expect(validCommand({kind:'importRecovery',recovery})).toBe(false);
+  const removed=await c.command({kind:'delete',date:recovery.date});
+  expect(removed.ok&&removed.report?.recovery).toBeNull();
 });

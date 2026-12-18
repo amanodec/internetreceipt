@@ -7,7 +7,7 @@ import { addDates, compare, count, dateAt, observe, quarterAt, stop, total, type
 import type { BrowserPort, Sample } from './browser';
 import { Repository, StaleRevision } from './repository';
 import { exclusionKey } from './site';
-import type { Activity, Command, Report, Response } from './protocol';
+import { REPORT_PROTOCOL, type Activity, type Command, type Report, type Response } from './protocol';
 import { nextReminder, reminderAt, REMINDER_LATE_LIMIT, type ReminderPort } from './reminder';
 
 class GuardCommitError extends Error {}
@@ -143,7 +143,7 @@ export class Coordinator {
         const removed=await this.repo.maintain(snap,dateAt(now,snap.state.zone));
         if(removed.length||Object.keys(snap.pending??{}).length){snap.state.generation++;await this.repo.commit(snap,{},removed);this.port.invalidate();}
         const enabled=!this.blocked&&snap.state.status==='on'&&await this.port.permit();
-        await this.port.alarms(enabled,Object.keys(snap.state.refs).length+Object.keys(snap.state.summaryRefs).length>0);
+        await this.port.alarms(enabled,Object.keys(snap.state.refs).length+Object.keys(snap.state.summaryRefs).length>0||!!snap.recovery);
         await this.syncReminder(snap.state,enabled);
       }catch{await this.fault();}
     });
@@ -265,11 +265,23 @@ export class Coordinator {
     if(removed.length)state.generation++;
     const permit=await this.port.permit();
     const enabled=!this.blocked&&permit&&state.status==='on';
-    await this.port.alarms(enabled,Object.keys(state.refs).length+Object.keys(state.summaryRefs).length+Object.keys(snap.pending??{}).length>0);
+    await this.port.alarms(enabled,Object.keys(state.refs).length+Object.keys(state.summaryRefs).length+Object.keys(snap.pending??{}).length>0||!!snap.recovery);
     if(!enabled){
       this.cancelBadgeRecovery();void this.badge?.clear();
       if(this.wake!==null)await this.cancelEffects();
       await this.clearReminder();
+      // An interrupted update or a durable stop may leave the authenticated
+      // control marked on after the independent permit has already been closed.
+      // Reconcile to paused only with readable state and an unchanged stop fence.
+      if(!permit&&state.status==='on'&&signal.fence===this.fence){
+        const days=await this.dates(snap,now,now);
+        stop(state,days);clearVisits(state.features);state.features.reminderPending=null;state.status='paused';
+        for(const date of Object.keys(days))if(date<addDates(today,1-state.retention))delete days[date];
+        if(await this.repo.commit(snap,days,removed,()=>signal.fence===this.fence)){
+          this.blocked=false;this.port.invalidate();
+        }
+        return null;
+      }
       if(removed.length||Object.keys(snap.pending??{}).length){await this.repo.commit(snap,{},removed);this.port.invalidate();}
       if(permit&&state.status!=='on')await this.port.latch(false);
       return null;
@@ -400,8 +412,13 @@ export class Coordinator {
           if(!this.reminder)return {ok:false,error:'reminder-failed'};
           const snap=await this.read(),state=snap.state;
           if(!state.consent||reminderFence!==this.reminderFence)return {ok:false,error:'invalid'};
-          if(!command.enabled||command.minute!==state.reminder.minute)state.features.reminderPending=null;
-          state.reminder={...state.reminder,enabled:command.enabled,minute:command.minute};
+          const changed=command.minute!==state.reminder.minute;
+          if(!command.enabled||changed)state.features.reminderPending=null;
+          // Private testing: a newly chosen future time can re-arm today's reminder.
+          // Keeping the attempt date on unchanged or elapsed times rejects duplicates.
+          const now=this.port.now(),due=reminderAt(dateAt(now,state.zone),command.minute,state.zone);
+          const rearm=changed&&due!==null&&due>now;
+          state.reminder={...state.reminder,enabled:command.enabled,minute:command.minute,lastDate:rearm?null:state.reminder.lastDate};
           if(!await this.repo.commit(snap,{},[],()=>reminderFence===this.reminderFence))return {ok:false,error:'reminder-failed'};
           if(command.enabled)await this.syncReminder(state,state.status==='on'&&!this.blocked&&await this.port.permit());
           else await this.clearReminder(true);
@@ -506,7 +523,7 @@ export class Coordinator {
           for(const d of Object.keys(days))if(d<addDates(dateAt(now,state.zone),1-state.retention))delete days[d];
           if(state.consent||Object.keys(state.refs).length)await this.repo.commit(snap,days,removed);
           const second=await this.port.latch(false).then(()=>true,()=>false);
-          await this.port.alarms(false,Object.keys(state.refs).length+Object.keys(state.summaryRefs).length+Object.keys(snap.pending??{}).length>0);
+          await this.port.alarms(false,Object.keys(state.refs).length+Object.keys(state.summaryRefs).length+Object.keys(snap.pending??{}).length>0||!!snap.recovery);
           await this.clearReminder(true);
           this.blocked=!(first||second);
           if(this.blocked)return {ok:false,error:'stop-failed'};
@@ -563,6 +580,7 @@ export class Coordinator {
             const id=state.refs[command.date];
             if(id)removed.push(id);
             delete state.refs[command.date];delete days[command.date];
+            if(snap.recovery?.date===command.date){delete snap.recovery;removed.push('recovery');}
             const summaryId=state.summaryRefs[command.date];if(summaryId)removed.push(summaryId);
             delete state.summaryRefs[command.date];if(snap.pending)delete snap.pending[command.date];
             stop(state,days);
@@ -620,8 +638,8 @@ export class Coordinator {
     const d=day[date]??null,y=day[addDates(date,-1)];
     const foreground=s.status==='on'&&s.cursor?.date===today&&s.cursor.mode!=='none'?s.cursor.candidate?.site:undefined;
     const currentRule=foreground&&s.features.date===today?s.features.rules[foreground]:undefined;
-    return {status:s.status,zone:s.zone,idle:s.idle,audio:s.audio,exclusions:s.exclusions,
-      today,dates:Object.keys(s.refs).sort().reverse(),day:d,retention:s.retention,archiveStart:s.archiveStart,archiveDates:Object.keys(s.summaryRefs).sort().reverse(),theme:s.theme,voice:s.voice,siteHumor:s.siteHumor,periodDays:current.flatMap(d=>day[d]?[day[d]]:[]),previousDays:previous.flatMap(d=>day[d]?[day[d]]:[]),cutoff:quarterAt(now,s.zone),recapReady:recapDates.filter(d=>day[d]&&total(day[d]!)>0).length>=3,revision:snap.revision,generation:s.generation,
+    return {workerProtocol:REPORT_PROTOCOL,status:s.status,zone:s.zone,idle:s.idle,audio:s.audio,exclusions:s.exclusions,
+      today,dates:[...new Set([...Object.keys(s.refs),...(snap.recovery?[snap.recovery.date]:[])])].sort().reverse(),recovery:snap.recovery??null,day:d,retention:s.retention,archiveStart:s.archiveStart,archiveDates:Object.keys(s.summaryRefs).sort().reverse(),theme:s.theme,voice:s.voice,siteHumor:s.siteHumor,periodDays:current.flatMap(d=>day[d]?[day[d]]:[]),previousDays:previous.flatMap(d=>day[d]?[day[d]]:[]),cutoff:quarterAt(now,s.zone),recapReady:recapDates.filter(d=>day[d]&&total(day[d]!)>0).length>=3,revision:snap.revision,generation:s.generation,
       comparison:d&&y?compare(d,y,date===today?quarterAt(now,s.zone):96,s.zone):null,
       alerts:s.features.alerts,badge:s.features.badge,gentle:hasGentle(s.features),guardProblem:this.guardFailures>=3,
       reachedSite:foreground&&currentRule?.mode==='Gentle'&&currentRule.noticed?foreground:null,

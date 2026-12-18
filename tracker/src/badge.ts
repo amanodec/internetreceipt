@@ -5,10 +5,14 @@ export type BadgeFrame={cursor:Cursor&{candidate:Candidate};zone:string;idle:num
 type BadgeView={tab:number;text:string};
 export interface BadgeDisplay {paint(view:BadgeView|null):Promise<void>}
 
-const unit=(ms:number)=>ms<60000?1000:ms<3600000?60000:3600000;
+const HOUR=3_600_000;
+const TENTH_HOUR=HOUR/10;
+const unit=(ms:number)=>ms<60000?1000:ms<HOUR?60000:ms<10*HOUR?TENTH_HOUR:HOUR;
 export function badgeText(ms:number){
   const step=unit(ms);
-  return Math.floor(ms/step)+(step===1000?'s':step===60000?'m':'h');
+  const units=Math.floor(ms/step);
+  if(step===TENTH_HOUR)return units/10+'h';
+  return units+(step===1000?'s':step===60000?'m':'h');
 }
 
 export function badgeEstimate(frame:BadgeFrame,sample:Sample,at:number,end:number){

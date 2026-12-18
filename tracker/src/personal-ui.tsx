@@ -6,6 +6,7 @@ import { addDates } from './core';
 import { dateText, hourLabel, monday, personality, personalityUnavailable, type Period } from './period';
 import { SiteIcon } from './site-icon';
 import { duration } from './print';
+import type {RecoveredReceipt} from './recovery';
 import type { ReactNode } from 'react';
 
 export const Art=({id,style,className=''}:{id:CharacterId;style?:'original'|'midnight';className?:string})=><span className={`art ${className}`}>
@@ -29,6 +30,23 @@ export function Paper({period,copy}:{period:Period;copy:string|null}){
     <div className="paper-total"><span>EST. TIME</span><strong>{period.recordedDates?duration(period.total):'—'}</strong></div><div className="paper-counts"><span>{period.recordedDates?period.opens:'—'} tabs opened</span><span>{period.recordedDates?period.sites.length:'—'} sites</span></div>
     {period.recordedDates>0&&<dl className="stats paper-stats"><div><dt>Tabs closed</dt><dd>{period.closes}</dd></div><div><dt>Site visits</dt><dd>{period.visits}</dd></div><div><dt>Longest stretch</dt><dd>{duration(period.longest)}</dd></div><div><dt>Sound-only time (included)</dt><dd>{duration(period.audio)}</dd></div></dl>}
     {earned&&char&&<><Art id={earned.id} style="original" className="paper-art"/><h2>{char.title}</h2><p className="paper-evidence">{earned.evidence}</p></>}{copy&&<p className="paper-joke">{copy}</p>}<div className="dashed"/><p className="paper-footer">Thanks for browsing.</p><p className="paper-small">{period.coverage}</p></article>;
+}
+export function RecoveredPaper({receipt}:{receipt:RecoveredReceipt}){
+  return <article className="paper recovery-paper" aria-label="Recovered private receipt">
+    <div className="paper-wordmark">InternetReceipt</div>
+    <div className="paper-meta"><span className="sample-stamp">Recovered estimate</span><span>{dateText(receipt.date)}</span></div>
+    <div className="dashed"/>
+    <table className="recovery-table"><thead><tr><th scope="col">Website</th><th scope="col">Visits</th><th scope="col">Foreground</th><th scope="col">Other est.</th></tr></thead>
+      <tbody>{receipt.rows.map(row=><tr key={row.key}><th scope="row"><bdi>{row.key}</bdi></th><td>{row.visits}</td><td>{row.foreground??'—'}</td><td>{row.estimate??'—'}</td></tr>)}</tbody>
+    </table>
+    <div className="dashed"/>
+    <div className="paper-total"><span>Reported foreground</span><strong>{receipt.foreground??'—'}</strong></div>
+    <div className="paper-total"><span>Other estimate</span><strong>{receipt.estimate??'—'}</strong></div>
+    <div className="paper-counts"><span>{receipt.rows.reduce((sum,row)=>sum+row.visits,0)} history visits</span><span>{receipt.rows.length} sites</span></div>
+    <div className="dashed"/>
+    <p className="paper-small">Reconstructed from Brave history. Other estimates use navigation gaps capped at three minutes. The time columns can overlap. Idle, tab switches and sound activity may be missing.</p>
+    <p className="paper-footer">Your internet, itemized.</p>
+  </article>;
 }
 export function Overview({manage,period,copy,receipt,wrapped,inspect,exclude,exclusions,sharePersonality,recapReady,today,first,cutoff}:{manage:(key:string)=>void;period:Period;copy:string|null;receipt:()=>void;wrapped:()=>void;inspect:(date:string)=>void;exclude:(key:string)=>void;exclusions:string[];sharePersonality:()=>void;recapReady:boolean;today:string;first:string;cutoff:number}){
   const earned=personality(period);const char=earned?characters[earned.id]:null;

@@ -105,7 +105,7 @@ Use clean, separate Chrome profiles and synthetic pages. Verify the production p
 
 ## Expansion delivery
 
-**18 December 2026 · Priority 1 private implementation in 0.5.7.** The [verification log](tracker/VERIFICATION.md) records actual results. Exit remains open. Priority 2 is still a proposal requiring separate authorization. The historical release gates remain independent.
+**18 December 2026 · Priority 1 private implementation in 0.5.8.** The [verification log](tracker/VERIFICATION.md) records actual results. Exit remains open. Priority 2 is still a proposal requiring separate authorization. The historical release gates remain independent.
 
 ### Before either conversation
 
@@ -166,3 +166,5 @@ The owner should review foreground-only Strict semantics if stronger blocking is
 Deferred beyond both conversations are advanced Focus presets, automatic cycles, device-wide or tamper-resistant blocking, background media control, content classification, productivity scoring, annual/monthly historical recaps, persistent session archives, social posting, leaderboards, streaks, hosted links, accounts, sync, telemetry, sale of data, paid AI, external services and browser ports. Preserve the existing deliberate local PNG handoff. No release, external communication or participant evaluation without separate authorization.
 
 **Future commercial consideration only.** InternetReceipt Plus at an illustrative one-time US$1.99 is an unvalidated option. No pricing or feature split has been decided. Keep feature modules and projection interfaces cohesive for engineering reasons. Do not add entitlement fields, restricted modes, trials, payment or licensing infrastructure, purchase prompts or account requirements. Any future proposal needs independent product, privacy and distribution review. Current testing and both priorities remain free.
+
+**0.5.9 private recovery exception.** Support one owner-selected aggregate attachment after accidental uninstall, with its own provenance, normal detailed retention and erasure. The recorded accounting and public release scope remain as specified. The owner confirmed successful attachment and 0.5.11 removed temporary import entry points.
