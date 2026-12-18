@@ -1,4 +1,5 @@
 import { modes, validMinutes, MINUTE } from './policy';
+import { focusPolicies, initialFocus } from './focus';
 import { canonicalSite, RULES } from './site';
 import { addDates, initial, prune, total, type Day, type Days, type State } from './core';
 import { summarize, type DailySummary } from './summary';
@@ -41,7 +42,8 @@ export function validFeatures(f:unknown,excluded:string[]){
   const b=f.pending;
   if(b===null)return true;
   if(!record(b)||!keys(b,'document id key window source revision action inline')||!(b.document===null||typeof b.document==='string'&&/^[a-f0-9-]{32,36}$/i.test(b.document))||!uuid(b.id)||!site(b.key)||
-    !integer(b.window)||!integer(b.source)||typeof b.inline!=='boolean'||!['Strict','Mindful','entry','expiry'].some(a=>a===b.action))return false;
+    !integer(b.window)||!integer(b.source)||typeof b.inline!=='boolean'||!['Strict','Mindful','entry','expiry','Focus'].some(a=>a===b.action))return false;
+  if(b.action==='Focus')return integer(b.revision)&&b.revision>=1;
   const r=f.rules[b.key];
   return record(r)&&r.revision===b.revision;
 }
@@ -57,10 +59,48 @@ function validNotes(d:Record<string,unknown>){
   }
   return true;
 }
+function validValuation(v:unknown,consent:0|1){
+  if(v===null)return true;
+  if(!consent||!record(v)||!keys(v,'currency minorRate'))return false;
+  if(!['INR','USD','EUR','JPY','KWD'].includes(String(v.currency))||typeof v.minorRate!=='string'||!/^[1-9]\d{0,10}$/.test(v.minorRate))return false;
+  const digits=v.currency==='JPY'?0:v.currency==='KWD'?3:2;
+  return BigInt(v.minorRate)<=1_000_000n*10n**BigInt(digits);
+}
+export function validFocus(f:unknown,excluded:string[],consent:0|1,status:string){
+  if(!record(f)||!keys(f,'badge sound session slip')||typeof f.badge!=='boolean'||typeof f.sound!=='boolean')return false;
+  if(!consent&&(f.session!==null||f.slip!==null))return false;
+  if(f.session!==null){
+    const s=f.session;
+    if(!record(s)||!keys(s,'id revision mode phase paused focusMs breakMs anchor elapsed breakElapsed deadline watermark policy list startedDate dates browsingMs audioMs opens blocks lastBlockedKey recordingAvailable attributionStopped partial')||
+      !uuid(s.id)||!integer(s.revision)||!s.revision||!['timed','open'].includes(String(s.mode))||!['focus','break'].includes(String(s.phase))||
+      typeof s.paused!=='boolean'||!integer(s.focusMs)||s.focusMs>1440*MINUTE||!integer(s.breakMs)||s.breakMs>120*MINUTE||
+      (s.mode==='open'?s.focusMs!==0:s.focusMs<MINUTE)||
+      !(s.anchor===null||integer(s.anchor))||!integer(s.elapsed)||!integer(s.breakElapsed)||
+      !(s.deadline===null||integer(s.deadline))||!integer(s.watermark)||
+      (s.paused?(s.anchor!==null||s.deadline!==null):(s.anchor===null||(s.phase==='focus'&&s.mode==='open'?s.deadline!==null:s.deadline===null||s.deadline<s.anchor)))||
+      !focusPolicies.some(p=>p===s.policy)||!Array.isArray(s.list)||s.list.length>500||
+      !s.list.every(k=>site(k)&&!excluded.includes(k))||
+      (s.policy!=='timer'&&(!s.list.length||s.phase!=='focus'||status!=='on'))||
+      !date(s.startedDate)||!Array.isArray(s.dates)||!s.dates.length||s.dates.length>400||!s.dates.every(date)||
+      !integer(s.browsingMs)||!integer(s.audioMs)||s.audioMs>s.browsingMs||!integer(s.opens)||!integer(s.blocks)||
+      !(s.lastBlockedKey===null||site(s.lastBlockedKey))||typeof s.recordingAvailable!=='boolean'||
+      typeof s.attributionStopped!=='boolean'||typeof s.partial!=='boolean')return false;
+  }
+  if(f.slip!==null){
+    const p=f.slip;
+    if(!record(p)||!keys(p,'id finishedAt mode plannedMs elapsedMs early delayed browsingMs audioMs opens blocks partial breakMs breakUsed dates')||
+      !uuid(p.id)||!integer(p.finishedAt)||!['timed','open'].includes(String(p.mode))||!integer(p.plannedMs)||p.plannedMs>1440*MINUTE||
+      !integer(p.elapsedMs)||typeof p.early!=='boolean'||typeof p.delayed!=='boolean'||
+      (p.browsingMs===null?(p.audioMs!==null||p.opens!==null):( !integer(p.browsingMs)||!integer(p.audioMs)||p.audioMs>p.browsingMs||!integer(p.opens)))||
+      !integer(p.blocks)||typeof p.partial!=='boolean'||!integer(p.breakMs)||p.breakMs>120*MINUTE||typeof p.breakUsed!=='boolean'||
+      !Array.isArray(p.dates)||!p.dates.length||p.dates.length>400||!p.dates.every(date))return false;
+  }
+  return true;
+}
 function validState(s:unknown):s is State{
-  if(!record(s)||!keys(s,schema2Keys+' reminder features'))return false;
+  if(!record(s)||!keys(s,schema2Keys+' reminder features focus valuation'))return false;
   if(!record(s.reminder)||!keys(s.reminder,'enabled minute lastDate')||typeof s.reminder.enabled!=='boolean'||!integer(s.reminder.minute)||s.reminder.minute>=1440||!(s.reminder.lastDate===null||date(s.reminder.lastDate)))return false;
-  if(s.schema!==4||![7,30,90,365].includes(s.retention as number)||
+  if(s.schema!==5||![7,30,90,365].includes(s.retention as number)||
     !(s.archiveStart===null||date(s.archiveStart))||!record(s.summaryRefs)||Object.keys(s.summaryRefs).length>400||
     !Object.entries(s.summaryRefs).every(([d,id])=>date(d)&&typeof s.archiveStart==='string'&&d>=s.archiveStart&&uuid(id))||
     !['system','light','dark'].includes(s.theme as string)||!['funny','wholesome','minimal','off'].includes(s.voice as string)||typeof s.siteHumor!=='boolean'||s.rules!==RULES||![0,1].includes(s.consent as number)||
@@ -73,8 +113,14 @@ function validState(s:unknown):s is State{
     !Array.isArray(s.recent)||s.recent.length>4096||!s.recent.every(e=>record(e)&&keys(e,'key at')&&typeof e.key==='string'&&/^(open|close):\d+$/.test(e.key)&&integer(e.at)))return false;
   try{new Intl.DateTimeFormat('en',{timeZone:s.zone});}catch{return false;}
   if(!validFeatures(s.features,s.exclusions))return false;
+  if(!validFocus(s.focus,s.exclusions,s.consent as 0|1,s.status as string))return false;
+  if(!validValuation(s.valuation,s.consent as 0|1))return false;
   const f=s.features as State['features'];
   if(s.status!=='on'&&(f.pending||Object.values(f.rules).some(rule=>rule.choice)))return false;
+  if(f.pending?.action==='Focus'){
+    const fs=(s.focus as State['focus']).session;
+    if(!fs||fs.phase!=='focus'||fs.paused||fs.policy==='timer'||fs.revision!==f.pending.revision)return false;
+  }
   if(f.reminderPending!==null&&(s.status!=='on'||!s.reminder.enabled||!s.refs[f.reminderPending]||typeof s.reminder.lastDate!=='string'||f.reminderPending>s.reminder.lastDate))return false;
   if(!s.consent&&(f.alerts||f.badge||Object.keys(f.rules).length))return false;
   const c=s.cursor;
@@ -172,6 +218,8 @@ export class Repository {
     // authenticated shape without discarding a pending reminder or any history.
     const earlyReminder=record(state)&&state.schema===4&&record(state.features)&&state.features.version===4&&keys(state.features,'version alerts badge reminderPending date rules pending helpers');
     if(earlyReminder&&record(state)&&record(state.features))state={...state,features:{...state.features,legacyReminderCleanup:true}};
+    const wasV4=record(state)&&state.schema===4;
+    if(wasV4)state={...state as object,schema:5,focus:initialFocus(),valuation:null};
     if(!validState(state))throw Error('Unsupported or invalid control');
     // Users without a previous badge setting receive the default after tracking consent.
     if(legacy||beforeReminder||prior)state.features.badge=state.consent===1;
@@ -181,7 +229,7 @@ export class Repository {
       if(!state.consent||!validRecovery(recovery))throw Error('Invalid recovered receipt');
       snapshot.recovery=recovery;
     }
-    if(legacy||beforeReminder||prior){
+    if(legacy||beforeReminder||prior||wasV4){
       const days=state.cursor?await this.days(snapshot,[state.cursor.date]):{};
       for(const day of Object.values(days))day.partial=true;
       state.cursor=null;state.recent=[];state.generation++;
@@ -223,7 +271,7 @@ export class Repository {
     }));
     return result;
   }
-  async maintain(snapshot:Snapshot,today:string){
+  async maintain(snapshot:Snapshot,today:string,now=Date.parse(today+'T12:00:00Z')){
     const s=snapshot.state,first=addDates(today,-399);
     snapshot.today=today;
     snapshot.pending??={};
@@ -232,7 +280,7 @@ export class Repository {
       const days=await this.days(snapshot,dates);
       for(const d of Object.values(days))snapshot.pending[d.date]=summarize(d);
     }
-    const removed=prune(s,today);
+    const removed=prune(s,today,now);
     if(snapshot.recovery&&snapshot.recovery.date<addDates(today,1-s.retention)){
       delete snapshot.recovery;removed.push('recovery');
     }

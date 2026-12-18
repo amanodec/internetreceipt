@@ -1,11 +1,13 @@
 import type { CharacterId } from './characters';
-import type { Voice } from './core';
+import type { ValuationConfig, ValuationCurrency, Voice } from './core';
+import { quantizeFingerprint, type FingerprintVector } from './fingerprint';
 import { observation, personality, siteObservation, type Period } from './period';
+import { evaluatePeriod } from './valuation';
 
 export type PrintStyle = 'original' | 'midnight' | 'terminal';
 export type Ratio = 'story' | 'portrait' | 'square';
 export type Selection = {
-  mode: 'receipt' | 'personality';
+  mode: 'receipt' | 'personality' | 'fingerprint' | 'valuation';
   names: string[];
   joke: string | null;
   observation: boolean;
@@ -24,14 +26,26 @@ export type PublicReceipt = {
   rows:{key:string;ms:number}[]; hiddenMs:number; character?:CharacterId; observation?:string; joke?:string;
 };
 export type PublicPersonality = {mode:'personality'; character:CharacterId};
-export type PublicPrint = PublicReceipt | PublicPersonality;
+export type PublicFingerprint = {mode:'fingerprint'; vector:FingerprintVector};
+export type PublicValuation = {mode:'valuation'; currency:ValuationCurrency; formattedTotal:string; ongoing:boolean};
+export type PublicPrint = PublicReceipt | PublicPersonality | PublicFingerprint | PublicValuation;
 
-export function project(period:Period,selection:Selection,ratio:Ratio,voice:Voice,siteHumor:boolean,excluded:string[]):PublicPrint {
+export function project(period:Period,selection:Selection,ratio:Ratio,voice:Voice,siteHumor:boolean,excluded:string[],valuation?:ValuationConfig|null):PublicPrint {
   if(!period.total)throw Error('No recorded browsing time for this period.');
   const earned=personality(period)?.id;
   if(selection.mode==='personality'){
     if(!earned)throw Error('This period has no earned personality.');
     return {mode:'personality',character:earned};
+  }
+  if(selection.mode==='fingerprint'){
+    const vector=quantizeFingerprint(period);
+    if(!vector)throw Error('This week is not eligible for a fingerprint.');
+    return {mode:'fingerprint',vector};
+  }
+  if(selection.mode==='valuation'){
+    if(!valuation)throw Error('Enable Time Valuation with a rate first.');
+    const evaluated=evaluatePeriod(period,valuation);
+    return {mode:'valuation',currency:evaluated.currency,formattedTotal:evaluated.totalFormatted,ongoing:period.ongoing};
   }
   const rows=period.sites.filter(site=>selection.names.includes(site.key)).map(({key,ms})=>({key,ms}));
   if(rows.length!==selection.names.length||rows.length>maxNames(ratio))throw Error('Review your website selections before printing.');
@@ -46,4 +60,4 @@ export function project(period:Period,selection:Selection,ratio:Ratio,voice:Voic
     ...(generic?{observation:generic.text}:{}),...(joke?{joke:joke.text}:{}),
   };
 }
-export const filename=(model:PublicPrint)=>model.mode==='personality'?'internetreceipt-personality.png':`internetreceipt-${model.date}-${model.period}.png`;
+export const filename=(model:PublicPrint)=>model.mode==='personality'?'internetreceipt-personality.png':model.mode==='fingerprint'?'internetreceipt-fingerprint.png':model.mode==='valuation'?'internetreceipt-valuation.png':`internetreceipt-${model.date}-${model.period}.png`;

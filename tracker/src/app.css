@@ -11,7 +11,10 @@ p{max-width:65ch}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;min-height:44px;font-weight:500;border-radius:6px;padding:8px 14px;background:transparent;border:1px solid var(--edge)}
 button:disabled{opacity:.55;cursor:not-allowed}
-:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+:is(button,a,summary,input[type=checkbox],input[type=radio]):focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+input:not([type=checkbox],[type=radio],[type=range]):hover:not(:disabled){border-color:var(--ink)}
+input:not([type=checkbox],[type=radio],[type=range]):focus,
+input:not([type=checkbox],[type=radio],[type=range]):focus-visible{border-color:var(--ink);outline:2px solid var(--ink);outline-offset:-2px}
 button:hover:not(:disabled){border-color:var(--ink)}
 .primary{background:var(--action);color:#171717;border:1px solid #171717;font-weight:600}
 .danger{color:var(--warn);border-color:var(--warn)}
@@ -136,7 +139,7 @@ html.popup-document {
   flex-direction: column;
   width: 100%;
   max-width: 376px;
-  padding: 12px 20px 10px;
+  padding: 14px 20px 18px;
   margin: auto;
   gap: 0;
 }

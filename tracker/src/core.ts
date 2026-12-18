@@ -1,4 +1,12 @@
 import { advance, clearVisits, credit, defaults, type Features, type Note } from './policy';
+import {
+  countFocusOpen,
+  creditFocusSlice,
+  expireFocusDates,
+  initialFocus,
+  markFocusPartialOnRecovery,
+  type FocusState,
+} from './focus';
 import { RULES } from './site';
 
 export const MAX_GAP = 90_000;
@@ -25,8 +33,10 @@ export type Voice = 'funny'|'wholesome'|'minimal'|'off';
 export type Theme = 'system'|'light'|'dark';
 export type ReminderSettings = {enabled:boolean; minute:number; lastDate:string|null};
 export type Preferences = {retention:Retention; archiveStart:string|null; theme:Theme; voice:Voice; siteHumor:boolean; reminder:ReminderSettings};
+export type ValuationCurrency = 'INR' | 'USD' | 'EUR' | 'JPY' | 'KWD';
+export type ValuationConfig = { currency: ValuationCurrency; minorRate: string };
 export type State = Preferences & {
-  schema:4; features:Features; rules:string; consent:0 | 1; status:'off' | 'on' | 'paused';
+  schema:5; features:Features; focus:FocusState; valuation:ValuationConfig | null; rules:string; consent:0 | 1; status:'off' | 'on' | 'paused';
   zone:string; idle:number; audio:boolean; exclusions:string[];
   version:number; generation:number; nonce:string; watermark:number;
   cursor:Cursor | null; recent:{key:string;at:number}[];
@@ -37,7 +47,7 @@ export type Observation = {
   at:number; end:number; candidate:Candidate | null; idle:Idle; hint:Hint; nonce:string;
 };
 export function initial(zone='UTC'):State {
-  return {schema:4,features:defaults(),reminder:{enabled:false,minute:1320,lastDate:null},retention:90,archiveStart:null,theme:'system',voice:'funny',siteHumor:true,summaryRefs:{},rules:RULES,consent:0,status:'off',zone,idle:180,audio:true,
+  return {schema:5,features:defaults(),focus:initialFocus(),valuation:null,reminder:{enabled:false,minute:1320,lastDate:null},retention:90,archiveStart:null,theme:'system',voice:'funny',siteHumor:true,summaryRefs:{},rules:RULES,consent:0,status:'off',zone,idle:180,audio:true,
     exclusions:[],version:1,generation:0,nonce:'',watermark:0,cursor:null,recent:[],refs:{}};
 }
 export function newDay(date:string,version:number):Day {
@@ -98,13 +108,14 @@ export function split(start:number,end:number,zone:string){
   return slices;
 }
 export function total(day:Day){return Object.values(day.sites).reduce((n,s)=>n+s.ms,0);}
-export function prune(state:State,today:string){
+export function prune(state:State,today:string,now=Date.parse(today+'T12:00:00Z')){
   const first=addDates(today,1-state.retention);
   const deleted:string[]=[];
   for(const [date,id] of Object.entries(state.refs)) if(date<first){
     deleted.push(id); delete state.refs[date];
     if(state.features.reminderPending===date)state.features.reminderPending=null;
   }
+  expireFocusDates(state.focus,first,now,state.zone);
   return deleted;
 }
 function dayFor(state:State,days:Days,date:string){
@@ -156,7 +167,7 @@ export function count(state:State,days:Days,o:Observation){
   const d=dayFor(state,days,dateAt(o.at,state.zone));
   if(state.recent.length>=4096){d.partial=true;return;}
   state.recent.push({key,at:o.at});
-  if(o.hint.event==='open')d.opens++;else d.closes++;
+  if(o.hint.event==='open'){d.opens++;countFocusOpen(state.focus,o.at,state.status==='on');}else d.closes++;
   d.cutoff=Math.max(d.cutoff,o.at);
 }
 export function observe(state:State,days:Days,o:Observation){
@@ -165,6 +176,7 @@ export function observe(state:State,days:Days,o:Observation){
   if(state.nonce!==o.nonce){
     if(state.cursor) partial(state,days,o.at);
     clearVisits(state.features);state.features.helpers={};
+    markFocusPartialOnRecovery(state.focus);
     state.cursor=null;state.recent=[];state.nonce=o.nonce;
   }
   state.watermark=Math.max(state.watermark,o.end);
@@ -173,12 +185,13 @@ export function observe(state:State,days:Days,o:Observation){
   const candidate=o.idle==='locked'||!o.candidate||state.exclusions.includes(o.candidate.site)?null:o.candidate;
   const matching=same(old?.candidate??null,candidate);
   const gap=old?o.at-old.end:0;
+  const oldMode=old?.mode;
   const verified=verifiedInterval(old,candidate,o);
   let stretch=verified?old.stretch:0;
   let visited=verified&&old.visited;
   let date=old?.date??dateAt(o.end,state.zone);
   let coverageStart=verified?old.coverageStart:o.end;
-  if(old&&!verified) partial(state,days,o.at);
+  if(old&&!verified){partial(state,days,o.at);if(oldMode!=='none')markFocusPartialOnRecovery(state.focus);}
   if(verified&&gap>0){
     for(const slice of split(old.end,o.at,state.zone)){
       if(slice.date!==date){date=slice.date;stretch=0;visited=false;}
@@ -192,6 +205,7 @@ export function observe(state:State,days:Days,o:Observation){
       if(!visited){item.visits++;visited=true;}
       item.ms+=slice.ms; day.buckets[slice.quarter]=(day.buckets[slice.quarter]??0)+slice.ms;
       credit(state.features,day,{start:slice.start,end:slice.end,date,key:old.candidate.site,audio:old.mode==='audio'});
+      creditFocusSlice(state.focus,{start:slice.start,end:slice.end,audio:old.mode==='audio'});
       if(old.mode==='audio')day.audio+=slice.ms;
       stretch+=slice.ms;day.longest=Math.max(day.longest,stretch);
     }
@@ -206,6 +220,7 @@ export function observe(state:State,days:Days,o:Observation){
   if(o.idle==='locked'&&o.hint.kind!=='uncertain')clearVisits(state.features);
   advance(state.features,currentDate,o.end,mode!=='none'?candidate?.site:undefined);
   if(o.hint.kind==='uncertain'){
+    markFocusPartialOnRecovery(state.focus);
     state.cursor=null;
     return;
   }

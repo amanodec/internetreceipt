@@ -4,7 +4,7 @@
 
 ## What exists
 
-- [Private tracker](tracker/README.md) · 0.5.12, under controlled testing. Includes optional site rules and a cumulative current-site toolbar badge. Real opt-in measurement, day and week views, personal receipts, Weekly Wrapped, local PNG editor, native share where supported, optional daily toolbar reminder. Start here for setup and scripts. Use disposable profiles and synthetic activity, Brave on macOS first.
+- [Private tracker](tracker/README.md) · 0.6.0, under controlled testing. Includes Priority 1 site rules and cumulative current-site toolbar badge plus Priority 2 Focus Sessions, Internet Fingerprint, and Time Valuation. Real opt-in measurement, day and week views, personal receipts, Weekly Wrapped, local PNG editor, native share where supported, optional daily toolbar reminder. Start here for setup and scripts. Use disposable profiles and synthetic activity, Brave on macOS first.
 - [Verification log](tracker/VERIFICATION.md) · dated evidence by build. Read the remaining gates as well as the latest entry. Short smoke runs do not establish long-run accuracy.
 - [Fictional prototype](prototype/README.md) · separate permission-free design reference. Never import its example activity into the real product.
 
@@ -22,6 +22,6 @@
 
 ## Handoff
 
-The owner authorized [Priority 1](PRIORITY-1.md) for the private tracker. The code is in 0.5.12, with compatible read-only receipt display during a stale-worker upgrade and safe paused recovery after an interrupted update. Daily reminders now use the native toolbar popup and a persistent icon indicator without system notification permission. The owner removed Guess Your Receipt in 0.5.6 and the Internet Inflation surface in 0.5.1. Its calculation remains covered by unit tests. The [verification log](tracker/VERIFICATION.md) distinguishes automated evidence from outstanding exit gates. The [Priority 2](PRIORITY-2.md) specification remains inactive. Review changes to permissions, data use or product guarantees with the owner before expanding scope.
+The owner authorized [Priority 1](PRIORITY-1.md) and subsequently [Priority 2](PRIORITY-2.md) for the private tracker. The code is in `0.6.0` (control schema 5, worker protocol 6), with compatible read-only receipt display during a stale-worker upgrade and safe paused recovery after an interrupted update. Daily reminders use the native toolbar popup and a persistent icon indicator without system notification permission. The owner removed Guess Your Receipt in 0.5.6 and the Internet Inflation surface in 0.5.1. Its calculation remains covered by unit tests. The [verification log](tracker/VERIFICATION.md) distinguishes automated evidence from outstanding exit gates. Review changes to permissions, data use or product guarantees with the owner before expanding scope.
 
 Keep the receipt useful with every new option off. Never require a website rule, timer, account or payment to see it. No ordinary-profile installation, external delivery, study or release is authorized here.

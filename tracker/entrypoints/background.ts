@@ -1,4 +1,4 @@
-import { ChromeBadge, ToolbarBadge } from '../src/badge';
+import { ChromeBadge, FocusBadge, ToolbarBadge } from '../src/badge';
 import { ChromeGuard, route, WAKE } from '../src/guard';
 import { GENTLE } from '../src/reminder';
 import { defineBackground } from 'wxt/utils/define-background';
@@ -10,7 +10,8 @@ import { ChromeReminder, REMINDER_ALARM } from '../src/reminder';
 
 export default defineBackground(() => {
   const port=new Chromium();
-  const coordinator:Coordinator=new Coordinator(new Repository(),port,life=>port.regularTab(life.window,life.tab,life.incognito,life.event==='open'),page=>port.open(page),new ChromeReminder(idle=>port.sample(idle)),new ChromeGuard(idle=>port.sample(idle)),new ToolbarBadge(port,new ChromeBadge(),()=>coordinator.recoverBadge()));
+  const display=new ChromeBadge();
+  const coordinator:Coordinator=new Coordinator(new Repository(),port,life=>port.regularTab(life.window,life.tab,life.incognito,life.event==='open'),page=>port.open(page),new ChromeReminder(idle=>port.sample(idle)),new ChromeGuard(idle=>port.sample(idle)),new ToolbarBadge(port,display,()=>coordinator.recoverBadge()),new FocusBadge(()=>port.now(),display,()=>void coordinator.deadlineAlarm(port.now())));
   const refresh=():void=>{void coordinator.event({kind:'refresh'});};
   chrome.runtime.onInstalled.addListener(details=>{
     refresh();
@@ -58,7 +59,7 @@ export default defineBackground(() => {
     const slip=sender.url===chrome.runtime.getURL(route);
     const allowed=sender.id===chrome.runtime.id&&(sender.frameId===0||sender.frameId===undefined)&&
       sender.origin===chrome.runtime.getURL('').replace(/\/$/,'')&&
-      (slip||[chrome.runtime.getURL('options.html#guess'),chrome.runtime.getURL('options.html#direct'),chrome.runtime.getURL('options.html#sites'),chrome.runtime.getURL('popup.html'),chrome.runtime.getURL('options.html'),chrome.runtime.getURL('options.html#settings'),chrome.runtime.getURL('options.html#overview'),chrome.runtime.getURL('options.html#receipt'),chrome.runtime.getURL('options.html#reminder'),chrome.runtime.getURL('options.html#weekly')].includes(sender.url??''));
+      (slip||[chrome.runtime.getURL('options.html#guess'),chrome.runtime.getURL('options.html#direct'),chrome.runtime.getURL('options.html#sites'),chrome.runtime.getURL('popup.html'),chrome.runtime.getURL('options.html'),chrome.runtime.getURL('options.html#settings'),chrome.runtime.getURL('options.html#overview'),chrome.runtime.getURL('options.html#receipt'),chrome.runtime.getURL('options.html#reminder'),chrome.runtime.getURL('options.html#weekly'),chrome.runtime.getURL('options.html#focus')].includes(sender.url??''));
     if(!allowed||!validCommand(message))return false;
     if(slip!==(message.kind==='slip'||message.kind==='answer'))return false;
     const popup=sender.url===chrome.runtime.getURL('popup.html');

@@ -49,7 +49,7 @@ export class Chromium implements BrowserPort {
   }
   invalidate(){void chrome.runtime.sendMessage({kind:'invalidate'}).catch(()=>{});}
   reminderChanged(){void chrome.runtime.sendMessage({kind:'reminderChanged'}).catch(()=>{});}
-  async open(page?:'settings'|'overview'|'receipt'|'weekly'|'reminder'){
+  async open(page?:'settings'|'overview'|'receipt'|'weekly'|'reminder'|'focus'){
     const tab=await chrome.tabs.create({url:chrome.runtime.getURL(page?'options.html#'+page:'options.html')});
     if(tab.id!==undefined)this.selfTabs.add(tab.id);
   }

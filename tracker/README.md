@@ -1,4 +1,4 @@
-# InternetReceipt · Private tracker 0.5.12
+# InternetReceipt · Private tracker 0.6.0
 
 Your internet, itemized.
 
@@ -6,7 +6,7 @@ This separate MV3 extension records real activity after explicit opt-in. The fic
 
 ## Current scope and future work
 
-Private build 0.5.12 implements the Priority 1 controls for controlled validation. The daily reminder now uses the toolbar popup and icon dot. At the owner’s request, Guess Your Receipt was removed in 0.5.6. The Internet Inflation surface and runtime history request were removed in 0.5.1. Its tested calculation remains in source. See the [repository map](../README.md), [feature contracts](../PRIORITY-1.md) and [exit gates](../ROADMAP.md#conversation-1--priority-1). Focus, fingerprint art and valuation remain Priority 2 proposals. Follow the [verification record](VERIFICATION.md) for actual checks and open gates.
+Private build 0.6.0 implements both [Priority 1](../PRIORITY-1.md) controls and [Priority 2](../PRIORITY-2.md) features (Focus Sessions, Internet Fingerprint, and Time Valuation) for controlled validation. The daily reminder uses the toolbar popup and icon dot. At the owner’s request, Guess Your Receipt was removed in 0.5.6. The Internet Inflation surface and runtime history request were removed in 0.5.1. Its tested calculation remains in source. See the [repository map](../README.md), [feature contracts](../PRIORITY-2.md) and [exit gates](../ROADMAP.md#conversation-2--priority-2). Follow the [verification record](VERIFICATION.md) for actual checks and open gates.
 
 ## Build locally
 
@@ -19,7 +19,7 @@ npm test
 npm run build
 ```
 
-The unpacked build is `.output/chrome-mv3/`. Update an existing unpacked installation using Reload in Brave’s Extensions page, keeping the same folder and browser profile. **Removing the extension can delete the encrypted receipt database and its key.** An uninstall and reinstall can start with an empty history. Only restore from a pre-removal profile backup if one exists. The normal browser history cannot recreate recorded durations. The locally inspected ZIP is `.output/internetreceipt-private-0.5.12.zip`. Dependencies are locked in `package-lock.json`. The build uses WXT 0.21.5, TypeScript 5.9.3, React 19.2.8, tldts 7.6.9, Lucide React 1.33.0 and Vitest 4.1.0. It targets Chromium 120+, with compatibility beyond the tested browser still to be verified.
+The unpacked build is `.output/chrome-mv3/`. Update an existing unpacked installation using Reload in Brave’s Extensions page, keeping the same folder and browser profile. **Removing the extension can delete the encrypted receipt database and its key.** An uninstall and reinstall can start with an empty history. Only restore from a pre-removal profile backup if one exists. The normal browser history cannot recreate recorded durations. The locally inspected ZIP is `.output/internetreceipt-private-0.6.0.zip`. Dependencies are locked in `package-lock.json`. The build uses WXT 0.21.5, TypeScript 5.9.3, React 19.2.8, tldts 7.6.9, Lucide React 1.33.0 and Vitest 4.1.0. It targets Chromium 120+, with compatibility beyond the tested browser still to be verified.
 
 ## Private validation
 

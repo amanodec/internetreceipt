@@ -6,12 +6,12 @@ import {validResponse} from './protocol';
 
 export function Intervention(){
   const [slip,set]=useState<Slip>(),[busy,wait]=useState(false);
-  const [finished,finish]=useState(false);
+  const [finished,finish]=useState(false),[confirmEnd,setConfirmEnd]=useState(false);
   const heading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{
     window.addEventListener('hashchange',()=>location.reload(),{once:true});
     let seq=0;
-    const hide=()=>{seq++;set(undefined);};
+    const hide=()=>{seq++;set(undefined);setConfirmEnd(false);};
     const read=async()=>{
       if(document.hidden||!document.hasFocus()){hide();return;}
       const token=++seq;
@@ -19,6 +19,7 @@ export function Intervention(){
       if(seq!==token)return;
       const s=validResponse(r)&&r.ok?r.slip:undefined;
       if(s)finish(false);
+      setConfirmEnd(false);
       set(s);
       if(s)document.documentElement.dataset.theme=s.theme==='system'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):s.theme;
     };
@@ -38,24 +39,34 @@ export function Intervention(){
     wait(false);set(undefined);
     if(minutes===null&&result?.ok){
       if(slip.action==='Strict')location.replace('options.html#overview');
+      else if(slip.action==='Focus')location.replace('options.html#focus');
       else finish(true);
     }
   }
   const s=slip;
   const visit=s?.action==='entry'||s?.action==='expiry';
+  const focus=s?.action==='Focus';
   return <main className="slip stack">
     <div className="paper-wordmark">InternetReceipt</div><div className="dashed"/>
     {!s?<><h1>{finished?'Visit finished':'This visit has changed'}</h1><a href="options.html#overview">Back to overview</a></>:<>
-      <span aria-hidden="true"><Art id="rabbit"/></span>
-      <h1 tabIndex={-1} ref={heading}>{visit?s.action==='entry'?'How long this visit?':'Your visit timer is up':'Daily budget reached'}</h1>
+      <span aria-hidden="true"><Art id={focus?'diver':'rabbit'}/></span>
+      <h1 tabIndex={-1} ref={heading}>{focus?'Focus session active':visit?s.action==='entry'?'How long this visit?':'Your visit timer is up':'Daily budget reached'}</h1>
       <strong className="mono"><bdi>{s.key}</bdi></strong>
-      <p>{duration(s.used)} today{!!s.minutes&&<> · {duration(s.minutes*MINUTE)} daily budget</>}</p>
+      {focus?<p className="quiet small">{s.focusMode==='open'?`Open-ended · ${duration(s.focusElapsed??0)} elapsed`:`${duration(s.focusRemaining??0)} remaining · ${duration(s.focusElapsed??0)} elapsed`}</p>:
+      <><p>{duration(s.used)} today{!!s.minutes&&<> · {duration(s.minutes*MINUTE)} daily budget</>}</p>
       {s.inline&&<p>Gentle budget reached today.</p>}
       {!visit&&s.grants>0&&<p>All grants today · {s.grants} × 5m</p>}
-      {!visit&&<p className="quiet small">Resets {s.reset} at midnight · {s.zone}</p>}
-      {s.voice!=='off'&&<p>{s.action==='entry'?'A little room for curiosity.':'A good place for a bookmark.'}</p>}
+      {!visit&&<p className="quiet small">Resets {s.reset} at midnight · {s.zone}</p>}</>}
+      {s.voice!=='off'&&<p>{focus?'Back to what you set aside.':s.action==='entry'?'A little room for curiosity.':'A good place for a bookmark.'}</p>}
       <div className="dashed"/>
-      {visit?<Visit key={s.id} s={s} busy={busy} choose={n=>void respond(n)}/>:s.action==='Strict'?<><button className="primary" onClick={()=>void respond(null)}>Back to overview</button><a href="options.html#sites">Manage rule</a></>:
+      {focus?<>
+        <button className="primary" disabled={busy} onClick={()=>void respond(null)}>Return to focus</button>
+        {!confirmEnd?<button disabled={busy} onClick={()=>setConfirmEnd(true)}>End session</button>:
+        <div className="stack tight" role="group" aria-label="Confirm ending focus session">
+          <p className="small">End this Focus session now?</p>
+          <div className="actions"><button disabled={busy} onClick={()=>setConfirmEnd(false)}>Keep focusing</button><button className="danger" disabled={busy} onClick={()=>void respond(0)}>Confirm end session</button></div>
+        </div>}
+      </>:visit?<Visit key={s.id} s={s} busy={busy} choose={n=>void respond(n)}/>:s.action==='Strict'?<><button className="primary" onClick={()=>void respond(null)}>Back to overview</button><a href="options.html#sites">Manage rule</a></>:
       <><button disabled={busy} onClick={()=>void respond(null)}>I’m done</button><button disabled={busy} onClick={()=>void respond(5)}>Add 5 minutes</button></>}
       <a href="options.html#settings">Settings and pause</a>
     </>}

@@ -1,13 +1,30 @@
 import { civilBounds } from './core';
 import { answer, arbitrate, clearVisits, deadline, decision, edit, hasGentle, rollover, MINUTE } from './policy';
+import {
+  cancelFocus,
+  deleteFocusDate,
+  dismissFocusSlip,
+  excludeFromFocus,
+  finishFocus,
+  focusAllowsSite,
+  focusBadgeView,
+  focusElapsedAt,
+  focusRemainingAt,
+  pauseFocus,
+  reconcileFocus,
+  resumeFocus,
+  startBreak,
+  startFocus,
+  stopAttributionOnTrackingPause,
+} from './focus';
 import type { GuardPort } from './guard';
-import type { ToolbarBadge } from './badge';
+import type { FocusBadge, ToolbarBadge } from './badge';
 import { foldPeriod, personality } from './period';
 import { addDates, compare, count, dateAt, observe, quarterAt, stop, total, type Days, type Hint, type Idle, type State } from './core';
 import type { BrowserPort, Sample } from './browser';
 import { Repository, StaleRevision } from './repository';
 import { exclusionKey } from './site';
-import { REPORT_PROTOCOL, type Activity, type Command, type Report, type Response } from './protocol';
+import { REPORT_PROTOCOL, type Activity, type Command, type FocusReport, type Report, type Response } from './protocol';
 import { nextReminder, reminderAt, REMINDER_LATE_LIMIT, type ReminderPort } from './reminder';
 
 class GuardCommitError extends Error {}
@@ -31,7 +48,7 @@ export class Coordinator {
   private load:Promise<void>|null=null;
   constructor(private repo:Repository,private port:BrowserPort,
     private regularTab:(life:Life)=>Promise<boolean> = async()=>false,
-    private openPage:(page?:'settings'|'overview'|'receipt'|'weekly'|'reminder')=>Promise<void> = async()=>{},private reminder?:ReminderPort,private guard?:GuardPort,private badge?:ToolbarBadge){}
+    private openPage:(page?:'settings'|'overview'|'receipt'|'weekly'|'reminder'|'focus')=>Promise<void> = async()=>{},private reminder?:ReminderPort,private guard?:GuardPort,private badge?:ToolbarBadge,private focusBadge?:FocusBadge){}
   private guardFailures=0;
   private targetEpoch=0;
   private boundSource?:number;
@@ -57,7 +74,7 @@ export class Coordinator {
           try{
             if(!current()||!await this.port.permit()||!current())return;
             const {state}=await this.read();
-            if(!current()||state.status!=='on'||!state.features.badge)return;
+            if(!current()||state.status!=='on'||!state.features.badge||state.focus.session&&state.focus.badge)return;
             const activity=await this.reconcileWithRetry(this.capture({kind:'refresh'}),true);
             if(retry&&current()&&(activity==='checking'||activity==='no-focus'))schedule(400,false);
           }catch{if(current())await this.fault();}
@@ -72,16 +89,40 @@ export class Coordinator {
     await this.guard?.schedule(null);
     await this.reminder?.gentle?.(false).catch(()=>{});
   }
+  private retained(state:State,snap:Snapshot){
+    return Object.keys(state.refs).length+Object.keys(state.summaryRefs).length+Object.keys(snap.pending??{}).length>0||!!snap.recovery||!!state.focus.session||!!state.focus.slip;
+  }
+  private syncFocusBadge(state:State){
+    if(state.consent===1&&state.focus.session&&state.focus.badge){
+      this.cancelBadgeRecovery();
+      void this.badge?.clear();
+      void this.focusBadge?.update(state.focus.session);
+      return true;
+    }
+    void this.focusBadge?.clear();
+    return false;
+  }
   private async plan(state:State,days:Days){
     if(!this.guard)return;
     const f=state.features,c=state.cursor;
-    let when:number|null=null;
-    if(f.pending&&f.date)when=civilBounds(f.date,state.zone).next;
-    if(c?.candidate&&c.mode!=='none'){
-      const k=c.candidate.site,r=f.rules[k];
-      const left=r?deadline(r,days[c.date]?.sites[k]?.ms??0):null;
-      if(left!==null)when=Math.min(c.end+left,civilBounds(c.date,state.zone).next);
+    const candidates:number[]=[];
+    if(state.status==='on'){
+      if(f.pending&&f.date)candidates.push(civilBounds(f.date,state.zone).next);
+      if(c?.candidate&&c.mode!=='none'){
+        const k=c.candidate.site,r=f.rules[k];
+        const left=r?deadline(r,days[c.date]?.sites[k]?.ms??0):null;
+        if(left!==null)candidates.push(Math.min(c.end+left,civilBounds(c.date,state.zone).next));
+      }
     }
+    const fs=state.focus.session;
+    if(state.consent===1&&fs&&!fs.paused){
+      if(fs.deadline!==null)candidates.push(fs.deadline);
+      if(state.focus.badge){
+        const next=focusBadgeView(fs,this.port.now()).nextBoundaryMs;
+        if(next!==null)candidates.push(next);
+      }
+    }
+    const when=candidates.length?Math.min(...candidates):null;
     if(when!==null||this.wake!==null)await this.guard.schedule(when);
     this.wake=when;
   }
@@ -140,10 +181,16 @@ export class Coordinator {
         const snap=await this.read();
         const now=this.port.now();
         if(now<snap.state.watermark)throw new ClockRollback('Clock rollback');
-        const removed=await this.repo.maintain(snap,dateAt(now,snap.state.zone));
-        if(removed.length||Object.keys(snap.pending??{}).length){snap.state.generation++;await this.repo.commit(snap,{},removed);this.port.invalidate();}
+        if(snap.state.focus.session&&now<snap.state.focus.session.watermark)throw new ClockRollback('Clock rollback');
+        const removed=await this.repo.maintain(snap,dateAt(now,snap.state.zone),now);
+        const beforeDates=snap.state.focus.session?.dates.length??0;
+        const focusOut=snap.state.consent===1?reconcileFocus(snap.state.focus,now,snap.state.zone):{completed:null,delayed:false};
+        const focusChanged=!!focusOut.completed||(snap.state.focus.session?.dates.length??0)!==beforeDates;
+        if(removed.length||focusChanged||Object.keys(snap.pending??{}).length){snap.state.generation++;await this.repo.commit(snap,{},removed);this.port.invalidate();}
         const enabled=!this.blocked&&snap.state.status==='on'&&await this.port.permit();
-        await this.port.alarms(enabled,Object.keys(snap.state.refs).length+Object.keys(snap.state.summaryRefs).length>0||!!snap.recovery);
+        await this.port.alarms(enabled,this.retained(snap.state,snap));
+        this.syncFocusBadge(snap.state);
+        await this.plan(snap.state,{}).catch(()=>{});
         await this.syncReminder(snap.state,enabled);
       }catch{await this.fault();}
     });
@@ -260,29 +307,42 @@ export class Coordinator {
     this.mayHaveHelpers=!!state.features.pending||!!Object.keys(state.features.helpers).length;
     const now=this.port.now();
     if(now<state.watermark)throw new ClockRollback('Clock rollback');
+    if(state.focus.session&&now<state.focus.session.watermark)throw new ClockRollback('Clock rollback');
     const today=dateAt(now,state.zone);
-    const removed=await this.repo.maintain(snap,today);
+    const removed=await this.repo.maintain(snap,today,now);
     if(removed.length)state.generation++;
     const permit=await this.port.permit();
     const enabled=!this.blocked&&permit&&state.status==='on';
-    await this.port.alarms(enabled,Object.keys(state.refs).length+Object.keys(state.summaryRefs).length+Object.keys(snap.pending??{}).length>0||!!snap.recovery);
     if(!enabled){
       this.cancelBadgeRecovery();void this.badge?.clear();
-      if(this.wake!==null)await this.cancelEffects();
       await this.clearReminder();
+      const beforeDates=state.focus.session?.dates.length??0;
+      const focusOut=!this.blocked&&state.consent===1&&state.status==='paused'?reconcileFocus(state.focus,now,state.zone):{completed:null,delayed:false};
+      const focusChanged=!!focusOut.completed||(state.focus.session?.dates.length??0)!==beforeDates;
       // An interrupted update or a durable stop may leave the authenticated
       // control marked on after the independent permit has already been closed.
       // Reconcile to paused only with readable state and an unchanged stop fence.
       if(!permit&&state.status==='on'&&signal.fence===this.fence){
         const days=await this.dates(snap,now,now);
         stop(state,days);clearVisits(state.features);state.features.reminderPending=null;state.status='paused';
+        stopAttributionOnTrackingPause(state.focus,now,state.zone);
+        reconcileFocus(state.focus,now,state.zone);
         for(const date of Object.keys(days))if(date<addDates(today,1-state.retention))delete days[date];
         if(await this.repo.commit(snap,days,removed,()=>signal.fence===this.fence)){
           this.blocked=false;this.port.invalidate();
         }
+        await this.port.alarms(false,this.retained(state,snap));
+        this.syncFocusBadge(state);
+        await this.plan(state,{}).catch(()=>{});
         return null;
       }
-      if(removed.length||Object.keys(snap.pending??{}).length){await this.repo.commit(snap,{},removed);this.port.invalidate();}
+      if(this.wake!==null&&!(state.consent===1&&state.status==='paused'&&state.focus.session&&!state.focus.session.paused))await this.cancelEffects();
+      if(removed.length||focusChanged||Object.keys(snap.pending??{}).length){if(focusChanged)state.generation++;await this.repo.commit(snap,{},removed);this.port.invalidate();}
+      await this.port.alarms(false,this.retained(state,snap));
+      if(!this.blocked&&state.consent===1&&state.status==='paused'){
+        this.syncFocusBadge(state);
+        await this.plan(state,{}).catch(()=>{});
+      }else void this.focusBadge?.clear();
       if(permit&&state.status!=='on')await this.port.latch(false);
       return null;
     }
@@ -326,22 +386,26 @@ export class Coordinator {
     }
     if(signal.fence!==this.fence||this.blocked)return null;
     for(const date of Object.keys(days))if(date<addDates(today,1-snap.state.retention))delete days[date];
+    const focusOutcome=reconcileFocus(state.focus,end,state.zone);
     const f=state.features,epoch=this.targetEpoch,previous=f.pending;
     if(newSession&&f.date===today){
       for(const [key,r] of Object.entries(f.rules))if(r.minutes&&r.mode==='Gentle'&&(days[today]?.sites[key]?.ms??0)>=r.limit)r.noticed=true;
     }
     const active=!raced&&sample?.idle==='active'&&!!sample.candidate&&signal.sequence===this.sequence&&state.cursor?.end===end&&state.cursor.mode==='active';
     const day=days[dateAt(end,state.zone)];
+    if(active&&state.focus.session&&focusAllowsSite(state.focus.session,state.cursor!.candidate!.site))state.focus.session.lastBlockedKey=null;
     let notify=false;
-    if(active)notify=arbitrate(f,day,state.cursor!.candidate);
-    else if(!raced&&sample?.idle==='active'&&sample.reason==='no-site'&&!f.pending)notify=arbitrate(f,day,null);
+    if(active)notify=arbitrate(f,day,state.cursor!.candidate,state.focus.session);
+    else if(!raced&&sample?.idle==='active'&&sample.reason==='no-site'&&!f.pending)notify=arbitrate(f,day,null,state.focus.session);
     const binding=active?f.pending:null;
     this.boundSource=f.pending?.source;
     this.mayHaveHelpers ||= !!f.pending;
     const committed=await this.repo.commit(snap,days,removed,()=>signal.fence===this.fence&&!this.blocked);
     if(!committed||signal.fence!==this.fence)return null;
+    await this.port.alarms(true,this.retained(state,snap));
     this.activity=activity;
-    if(this.badge){
+    const focusOwnsBadge=this.syncFocusBadge(state);
+    if(this.badge&&!focusOwnsBadge){
       const cursor=state.cursor,candidate=cursor?.candidate;
       const latest=signal.sequence===this.sequence;
       const stable=latest&&!raced&&!obsolete&&cursor?.end===end;
@@ -379,7 +443,7 @@ export class Coordinator {
     await this.plan(state,days).catch(()=>{this.guardFailures++;});
     // Repair an enabled reminder on worker load and at most once per minute of normal sampling.
     if(!state.reminder.enabled||this.lastReminderSync===null||removed.length||end-this.lastReminderSync>=60000||end<this.lastReminderSync)await this.syncReminder(state,true);
-    if(removed.length)this.port.invalidate();
+    if(removed.length||focusOutcome.completed)this.port.invalidate();
     this.failedReads=sample?0:this.failedReads+1;
     if(this.failedReads>=3)throw Error('Observation failed');
     return activity;
@@ -388,7 +452,7 @@ export class Coordinator {
     if(command.kind==='popupClosed'){this.recoverBadge();return Promise.resolve({ok:true});}
     const epoch=this.targetEpoch;
     const stops=command.kind==='pause'||command.kind==='reset';
-    const changes=stops||['start','resume','exclude','include','estimate','delete','retention','archive','preferences','rule','badgePreference'].includes(command.kind);
+    const changes=stops||['start','resume','exclude','include','estimate','delete','retention','archive','preferences','rule','badgePreference','focusPreferences'].includes(command.kind);
     if(changes){this.cancelBadgeRecovery();void this.badge?.clear();this.fence++;this.sequence++;this.activity='checking';this.port.invalidate();}
     if(command.kind==='reminder'||stops||command.kind==='delete')this.reminderFence++;
     if(command.kind==='alerts'||stops)this.alertFence++;
@@ -403,6 +467,7 @@ export class Coordinator {
           await this.repo.reset();
           await this.port.latch(false);
           await this.port.alarms(false,false);await this.cancelEffects();this.guardFailures=0;
+          void this.focusBadge?.clear();
           await this.clearReminder(true);
           await this.reminder?.revoke();
           this.blocked=false;this.port.invalidate();
@@ -469,10 +534,16 @@ export class Coordinator {
             opens:days.reduce((n,d)=>n+d.opens,0),closes:days.reduce((n,d)=>n+d.closes,0),
             siteCount:new Set(days.flatMap(d=>Object.keys(d.sites))).size,visits:days.reduce((n,d)=>n+Object.values(d.sites).reduce((v,s)=>v+s.visits,0),0),longest:Math.max(...days.map(d=>d.longest))}};
         }
+        const isFocusTransition=['focusStart','focusPause','focusResume','focusFinish','focusCancel','focusBreak'].includes(command.kind);
+        if(isFocusTransition&&!this.blocked&&await this.port.permit()){
+          const pre=await this.read();
+          if(pre.state.status==='on'&&fence===this.fence)await this.reconcile(this.capture({kind:'refresh'}));
+        }
         const snap=await this.read(),state=snap.state,now=this.port.now();
         if(now<state.watermark&&command.kind!=='pause')return {ok:false,error:'clock'};
+        if(state.focus.session&&now<state.focus.session.watermark&&command.kind!=='pause')return {ok:false,error:'clock'};
         const days=await this.dates(snap,now,now);
-        const removed=await this.repo.maintain(snap,dateAt(now,state.zone));
+        const removed=await this.repo.maintain(snap,dateAt(now,state.zone),now);
         const f=state.features,today=dateAt(now,state.zone),day=days[today];
         const wasAlert=f.alerts;
         rollover(f,today);
@@ -488,10 +559,44 @@ export class Coordinator {
           const b=f.pending,guard=this.guard;
           const stale={ok:false,error:'stale'} as const;
           const current=()=>!this.blocked&&this.fence===fence&&epoch===this.targetEpoch&&dateAt(this.port.now(),state.zone)===today;
+          reconcileFocus(state.focus,now,state.zone);
           if(!b||!guard||!sender||sender.document!==b.document||sender.window!==b.window||sender.tab!==f.helpers[b.window]||!current()||
             state.status!=='on'||!await this.port.permit()||state.nonce!==await this.port.nonce()||
             !await guard.active(sender.tab,b.window,state.idle,sender.document).catch(()=>false)||!current())return stale;
           this.boundSource=b.source;
+          if(b.action==='Focus'){
+            const fs=state.focus.session;
+            if(!fs||fs.phase!=='focus'||fs.paused||fs.revision!==b.revision||focusAllowsSite(fs,b.key))return stale;
+            if(command.kind==='slip'){
+              if(fs.lastBlockedKey!==b.key){
+                fs.blocks++;fs.lastBlockedKey=b.key;
+                if(!await this.repo.commit(snap,days,removed,current))return stale;
+                this.port.invalidate();
+              }
+              return {ok:true,slip:{id:b.id,key:b.key,action:'Focus',inline:b.inline,minutes:0,
+                used:day?.sites[b.key]?.ms??0,limit:0,intended:0,consumed:0,grants:0,
+                reset:addDates(today,1),zone:state.zone,voice:state.voice,theme:state.theme,
+                focusElapsed:focusElapsedAt(fs,now),focusRemaining:focusRemainingAt(fs,now),focusMode:fs.mode}};
+            }
+            if(command.id!==b.id||(command.minutes!==null&&command.minutes!==0))return stale;
+            f.pending=null;
+            if(command.minutes===null){
+              fs.lastBlockedKey=null;
+              if(!await this.repo.commit(snap,days,removed,current))return stale;
+              guard.changed();
+              return {ok:true};
+            }
+            finishFocus(state.focus,now,state.zone);state.generation++;
+            if(!await this.repo.commit(snap,days,removed,current))return stale;
+            guard.changed();
+            this.syncFocusBadge(state);
+            await this.port.alarms(true,this.retained(state,snap));
+            await this.plan(state,days).catch(()=>{this.guardFailures++;});
+            this.port.invalidate();
+            if(current())await guard.resume(b,sender.tab,state.idle,current).catch(()=>{this.guardFailures++;});
+            if(current()&&fence===this.fence){this.fence++;await this.reconcile(this.capture({kind:'refresh'}));}
+            return {ok:true};
+          }
           const r=f.rules[b.key],u=day?.sites[b.key]?.ms??0;
           if(!r||r.revision!==b.revision||decision(r,u)!==b.action)return stale;
           if(command.kind==='slip')return {ok:true,slip:{id:b.id,key:b.key,action:b.action,inline:b.inline,minutes:r.minutes,
@@ -519,11 +624,15 @@ export class Coordinator {
         if(command.kind==='pause'){
           const first=await latch;clearVisits(f);f.reminderPending=null;await this.cancelEffects();
           stop(state,days);
+          stopAttributionOnTrackingPause(state.focus,now,state.zone);
+          if(state.focus.session)reconcileFocus(state.focus,now,state.zone);
           if(state.consent)state.status='paused';
           for(const d of Object.keys(days))if(d<addDates(dateAt(now,state.zone),1-state.retention))delete days[d];
           if(state.consent||Object.keys(state.refs).length)await this.repo.commit(snap,days,removed);
           const second=await this.port.latch(false).then(()=>true,()=>false);
-          await this.port.alarms(false,Object.keys(state.refs).length+Object.keys(state.summaryRefs).length+Object.keys(snap.pending??{}).length>0||!!snap.recovery);
+          await this.port.alarms(false,this.retained(state,snap));
+          this.syncFocusBadge(state);
+          await this.plan(state,{}).catch(()=>{});
           await this.clearReminder(true);
           this.blocked=!(first||second);
           if(this.blocked)return {ok:false,error:'stop-failed'};
@@ -552,6 +661,58 @@ export class Coordinator {
           this.fence++;
           this.blocked=false;this.failedReads=0;
           await this.reconcile(this.capture({kind:'refresh'}));
+        }else if(command.kind==='focusList'){
+          if(!state.consent)return {ok:false,error:'invalid'};
+          return {ok:true,focusList:[...(state.focus.session?.list??[])]};
+        }else if(command.kind==='valuationRead'){
+          if(!state.consent)return {ok:false,error:'invalid'};
+          return {ok:true,valuation:state.valuation};
+        }else if(command.kind==='valuationSet'){
+          if(!state.consent)return {ok:false,error:'invalid'};
+          state.valuation=command.config;state.generation++;
+          await this.repo.commit(snap,days,removed);
+          this.port.invalidate();
+          return {ok:true,valuation:state.valuation,report:await this.report()};
+        }else if(command.kind==='focusStart'||command.kind==='focusPause'||command.kind==='focusResume'||command.kind==='focusFinish'||command.kind==='focusCancel'||command.kind==='focusBreak'||command.kind==='focusDismiss'||command.kind==='focusPreferences'){
+          if(!state.consent)return {ok:false,error:'invalid'};
+          reconcileFocus(state.focus,now,state.zone);
+          if(command.kind==='focusStart'){
+            if(!state.focus.session){
+              const normalized=command.list.map(exclusionKey);
+              if(normalized.some(k=>!k||state.exclusions.includes(k)))return {ok:false,error:'invalid'};
+              const list=[...new Set(normalized as string[])];
+              if(command.policy!=='timer'&&!list.length)return {ok:false,error:'invalid'};
+              if(!startFocus(state.focus,{focusMinutes:command.focusMinutes,breakMinutes:command.breakMinutes,policy:command.policy,list},now,state.zone,state.status==='on'&&!this.blocked&&await this.port.permit()))
+                return {ok:false,error:'invalid'};
+              state.generation++;
+            }
+          }else if(command.kind==='focusPause'){
+            if(pauseFocus(state.focus,now,state.zone))state.generation++;
+          }else if(command.kind==='focusResume'){
+            if(resumeFocus(state.focus,now,state.zone))state.generation++;
+          }else if(command.kind==='focusFinish'){
+            if(finishFocus(state.focus,now,state.zone))state.generation++;
+          }else if(command.kind==='focusCancel'){
+            if(cancelFocus(state.focus))state.generation++;
+          }else if(command.kind==='focusBreak'){
+            if(!startBreak(state.focus,now,state.zone))return {ok:false,error:'invalid'};
+            state.generation++;
+          }else if(command.kind==='focusDismiss'){
+            if(dismissFocusSlip(state.focus))state.generation++;
+          }else if(command.kind==='focusPreferences'){
+            state.focus.badge=command.badge;state.focus.sound=command.sound;state.generation++;
+          }
+          if(f.pending?.action==='Focus'&&(!state.focus.session||state.focus.session.paused||state.focus.session.phase!=='focus'||state.focus.session.policy==='timer')){
+            f.pending=null;this.guard?.changed();
+          }
+          await this.repo.commit(snap,days,removed);
+          const tracking=state.status==='on'&&!this.blocked&&await this.port.permit();
+          await this.port.alarms(tracking,this.retained(state,snap));
+          if(!this.syncFocusBadge(state)&&tracking&&fence===this.fence){
+            this.fence++;
+            await this.reconcile(this.capture({kind:'refresh'}));
+          }
+          await this.plan(state,days).catch(()=>{});
         }else{
           if(!state.consent)return {ok:false,error:'invalid'};
           if(command.kind!=='badgePreference')f.pending=null;
@@ -567,7 +728,7 @@ export class Coordinator {
             f.badge=command.enabled;
           }else if(command.kind==='retention'){
             state.retention=command.days;
-            removed.push(...await this.repo.maintain(snap,dateAt(now,state.zone)));
+            removed.push(...await this.repo.maintain(snap,dateAt(now,state.zone),now));
             state.generation++;
           }else if(command.kind==='archive'){
             if(command.enabled){state.archiveStart??=addDates(dateAt(now,state.zone),1);}
@@ -577,6 +738,8 @@ export class Coordinator {
             state.theme=command.theme;state.voice=command.voice;state.siteHumor=command.siteHumor;state.generation++;
           }else if(command.kind==='delete'){
             if(command.date===today){f.date=null;rollover(f,today);await this.cancelEffects();}
+            deleteFocusDate(state.focus,command.date);
+            if(f.pending?.action==='Focus'&&!state.focus.session){f.pending=null;this.guard?.changed();}
             const id=state.refs[command.date];
             if(id)removed.push(id);
             delete state.refs[command.date];delete days[command.date];
@@ -593,6 +756,8 @@ export class Coordinator {
               if(command.kind==='exclude'){
                 if(state.exclusions.length>=500)return {ok:false,error:'invalid'};
                 edit(f,key,{minutes:0,ask:false,mode:'Gentle'},today,day);
+                excludeFromFocus(state.focus,key);
+                if(f.pending?.key===key){f.pending=null;this.guard?.changed();}
                 state.exclusions=[...new Set([...state.exclusions,key])];
               }else state.exclusions=state.exclusions.filter(k=>k!==key);
             }else if(command.kind==='estimate'){
@@ -602,6 +767,9 @@ export class Coordinator {
           }
           for(const d of Object.keys(days))if(d<addDates(dateAt(now,state.zone),1-state.retention))delete days[d];
           await this.repo.commit(snap,days,removed);
+          await this.port.alarms(state.status==='on'&&!this.blocked&&await this.port.permit(),this.retained(state,snap));
+          this.syncFocusBadge(state);
+          await this.plan(state,days).catch(()=>{});
           if(wasAlert&&!f.alerts){
             await this.reminder?.gentle?.(false);
             await this.reminder?.revoke();
@@ -624,8 +792,9 @@ export class Coordinator {
     const snap=await this.read(),s=snap.state;
     const now=this.port.now();
     if(now<s.watermark)throw new ClockRollback('Clock rollback');
+    if(s.focus.session&&now<s.focus.session.watermark)throw new ClockRollback('Clock rollback');
     const today=dateAt(now,s.zone), date=requested??today;
-    const removed=await this.repo.maintain(snap,today);
+    const removed=await this.repo.maintain(snap,today,now);
     if(removed.length||Object.keys(snap.pending??{}).length){s.generation++;await this.repo.commit(snap,{},removed);this.port.invalidate();}
     const permit=await this.port.permit();
     if(this.blocked||s.status==='on'&&!permit)throw Error('Tracking interrupted');
@@ -638,12 +807,15 @@ export class Coordinator {
     const d=day[date]??null,y=day[addDates(date,-1)];
     const foreground=s.status==='on'&&s.cursor?.date===today&&s.cursor.mode!=='none'?s.cursor.candidate?.site:undefined;
     const currentRule=foreground&&s.features.date===today?s.features.rules[foreground]:undefined;
+    const focusSession=s.focus.session?(()=>{const {list,...rest}=s.focus.session;return {...rest,listCount:list.length};})():null;
+    const focus:FocusReport={badge:s.focus.badge,sound:s.focus.sound,session:focusSession,slip:s.focus.slip};
+    const focusDates=[...new Set([...(s.focus.session?.dates??[]),...(s.focus.slip?.dates??[])])].sort().reverse();
     return {workerProtocol:REPORT_PROTOCOL,status:s.status,zone:s.zone,idle:s.idle,audio:s.audio,exclusions:s.exclusions,
-      today,dates:[...new Set([...Object.keys(s.refs),...(snap.recovery?[snap.recovery.date]:[])])].sort().reverse(),recovery:snap.recovery??null,day:d,retention:s.retention,archiveStart:s.archiveStart,archiveDates:Object.keys(s.summaryRefs).sort().reverse(),theme:s.theme,voice:s.voice,siteHumor:s.siteHumor,periodDays:current.flatMap(d=>day[d]?[day[d]]:[]),previousDays:previous.flatMap(d=>day[d]?[day[d]]:[]),cutoff:quarterAt(now,s.zone),recapReady:recapDates.filter(d=>day[d]&&total(day[d]!)>0).length>=3,revision:snap.revision,generation:s.generation,
+      today,dates:[...new Set([...Object.keys(s.refs),...(snap.recovery?[snap.recovery.date]:[])])].sort().reverse(),focusDates,recovery:snap.recovery??null,day:d,retention:s.retention,archiveStart:s.archiveStart,archiveDates:Object.keys(s.summaryRefs).sort().reverse(),theme:s.theme,voice:s.voice,siteHumor:s.siteHumor,periodDays:current.flatMap(d=>day[d]?[day[d]]:[]),previousDays:previous.flatMap(d=>day[d]?[day[d]]:[]),cutoff:quarterAt(now,s.zone),recapReady:recapDates.filter(d=>day[d]&&total(day[d]!)>0).length>=3,revision:snap.revision,generation:s.generation,
       comparison:d&&y?compare(d,y,date===today?quarterAt(now,s.zone):96,s.zone):null,
       alerts:s.features.alerts,badge:s.features.badge,gentle:hasGentle(s.features),guardProblem:this.guardFailures>=3,
       reachedSite:foreground&&currentRule?.mode==='Gentle'&&currentRule.noticed?foreground:null,
       reminderEnabled:s.reminder.enabled,reminderMinute:s.reminder.minute,reminderAvailable:s.reminder.enabled&&!this.reminderProblem,reminderPending:s.status==='on'?s.features.reminderPending:null,
-      activity:s.status==='on'?this.activity:null};
+      focus,valuationEnabled:s.valuation!==null,activity:s.status==='on'?this.activity:null};
   }
 }

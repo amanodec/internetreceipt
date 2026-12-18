@@ -1,4 +1,5 @@
 import type { Day } from './core';
+import { focusAllowsSite, type FocusSession } from './focus';
 
 export const MINUTE=60000;
 export const modes=['Gentle','Mindful','Strict'] as const;
@@ -6,7 +7,7 @@ export type Mode=typeof modes[number];
 export type Config={mode:Mode;minutes:number;ask:boolean}; // zero disables the budget
 export type Choice={start:number;duration:number;last:number}; // zero duration is an explicit skip
 export type Rule=Config & {revision:number;limit:number;noticed:boolean;choice:Choice|null};
-export type Action='Strict'|'Mindful'|'entry'|'expiry';
+export type Action='Strict'|'Mindful'|'entry'|'expiry'|'Focus';
 export type Binding={document:string|null;id:string;key:string;window:number;source:number;revision:number;action:Action;inline:boolean};
 export type Features={
   version:4;alerts:boolean;badge:boolean;reminderPending:string|null;legacyReminderCleanup:boolean;date:string|null;rules:Record<string,Rule>;
@@ -106,14 +107,17 @@ export function answer(r:Rule,d:Day|undefined,key:string,action:Action,minutes:n
 }
 
 export type Slip={id:string;key:string;action:Action;inline:boolean;minutes:number;used:number;limit:number;
-  intended:number;consumed:number;grants:number;reset:string;zone:string;voice:string;theme:string};
+  intended:number;consumed:number;grants:number;reset:string;zone:string;voice:string;theme:string;
+  focusElapsed?:number;focusRemaining?:number|null;focusMode?:'timed'|'open'};
 export type Listing={key:string;minutes:number;mode:Mode;ask:boolean;limit:number;used:number};
 export type Directory={date:string;generation:number;partial:boolean;sites:Listing[]};
 
 // The sampled destination wins. A departure may finish accounting for another key.
-export function arbitrate(f:Features,d:Day|undefined,target:{site:string;tab:number;window:number}|null){
+export function arbitrate(f:Features,d:Day|undefined,target:{site:string;tab:number;window:number}|null,focusSession:FocusSession|null=null){
   const key=target?.site,r=key?f.rules[key]:undefined;
-  const action=key&&r?decision(r,d?.sites[key]?.ms??0):null;
+  const focusBlocked=!!(key&&focusSession&&!focusAllowsSite(focusSession,key));
+  const action:Action|null=focusBlocked?'Focus':key&&r?decision(r,d?.sites[key]?.ms??0):null;
+  const revision=focusBlocked?focusSession!.revision:r?.revision;
   let alert=false,inline=false;
   for(const [name,rule] of Object.entries(f.rules)){
     if(!rule.minutes||rule.mode!=='Gentle'||rule.noticed||(d?.sites[name]?.ms??0)<rule.limit)continue;
@@ -122,8 +126,8 @@ export function arbitrate(f:Features,d:Day|undefined,target:{site:string;tab:num
     else alert=true;
   }
   const previous=f.pending;
-  f.pending=target&&key&&r&&action?{
-    document:null,id:crypto.randomUUID(),key,source:target.tab,window:target.window,action,revision:r.revision,
+  f.pending=target&&key&&action&&revision!==undefined?{
+    document:null,id:crypto.randomUUID(),key,source:target.tab,window:target.window,action,revision,
     inline:inline||!!(previous?.key===key&&previous.inline)
   }:null;
   return alert&&f.alerts;
