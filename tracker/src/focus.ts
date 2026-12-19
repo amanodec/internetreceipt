@@ -56,18 +56,32 @@ export type FocusSlip = {
   dates: string[];
 };
 
+export type FocusCompletion = {
+  id: string;
+  phase: 'focus' | 'break';
+  finishedAt: number;
+  delayed: boolean;
+  popupAttempted: boolean;
+  chimePending: boolean;
+  dates: string[];
+};
+
 export type FocusState = {
   badge: boolean;
   sound: boolean;
+  autoOpen: boolean;
   session: FocusSession | null;
   slip: FocusSlip | null;
+  completion: FocusCompletion | null;
 };
 
 export const initialFocus = (): FocusState => ({
   badge: true,
   sound: false,
+  autoOpen: true,
   session: null,
   slip: null,
+  completion: null,
 });
 
 export function validFocusMinutes(value: unknown): value is number | null {
@@ -131,6 +145,7 @@ export function startFocus(
   const mode = config.focusMinutes === null ? 'open' : 'timed';
   const focusMs = config.focusMinutes === null ? 0 : config.focusMinutes * MINUTE;
   const today = dateAt(now, zone);
+  focus.completion = null;
   focus.session = {
     id: crypto.randomUUID(),
     revision: 1,
@@ -201,9 +216,28 @@ export function reconcileFocus(focus: FocusState, now: number, zone: string, lat
   if (s.deadline !== null && now >= s.deadline) {
     const delayed = now - s.deadline > lateThresholdMs;
     if (s.phase === 'focus') {
-      finalizeFocus(focus, s.deadline, zone, false, delayed);
+      const slip = finalizeFocus(focus, s.deadline, zone, false, delayed);
+      focus.completion = {
+        id: slip.id,
+        phase: 'focus',
+        finishedAt: slip.finishedAt,
+        delayed,
+        popupAttempted: delayed,
+        chimePending: !delayed && focus.sound,
+        dates: [...slip.dates],
+      };
       return { completed: 'focus', delayed };
     }
+    const dates = spanDates(s.anchor, Math.max(s.anchor, s.deadline), zone, s.dates);
+    focus.completion = {
+      id: s.id,
+      phase: 'break',
+      finishedAt: s.deadline,
+      delayed,
+      popupAttempted: delayed,
+      chimePending: !delayed && focus.sound,
+      dates,
+    };
     focus.session = null;
     return { completed: 'break', delayed };
   }
@@ -251,12 +285,17 @@ export function finishFocus(focus: FocusState, now: number, zone: string): boole
   const s = focus.session;
   if (!s) return false;
   const done = reconcileFocus(focus, now, zone);
-  if (done.completed) return true;
+  if (done.completed) {
+    focus.completion = null;
+    return true;
+  }
   if (s.phase === 'focus') {
     finalizeFocus(focus, now, zone, true, false);
+    focus.completion = null;
     return true;
   }
   focus.session = null;
+  focus.completion = null;
   return true;
 }
 
@@ -264,6 +303,7 @@ export function cancelFocus(focus: FocusState): boolean {
   if (!focus.session) return false;
   // Cancelling a break preserves the completed Focus receipt slip.
   focus.session = null;
+  focus.completion = null;
   return true;
 }
 
@@ -271,6 +311,8 @@ export function startBreak(focus: FocusState, now: number, zone: string): boolea
   const slip = focus.slip;
   if (focus.session || !slip || !slip.breakMs || slip.breakUsed) return false;
   slip.breakUsed = true;
+  focus.completion = null;
+  focus.completion = null;
   focus.session = {
     id: crypto.randomUUID(),
     revision: 1,
@@ -300,9 +342,16 @@ export function startBreak(focus: FocusState, now: number, zone: string): boolea
   return true;
 }
 
+export function acknowledgeFocusCompletion(focus: FocusState): boolean {
+  if (!focus.completion) return false;
+  focus.completion = null;
+  return true;
+}
+
 export function dismissFocusSlip(focus: FocusState): boolean {
-  if (!focus.slip) return false;
+  if (!focus.slip && !focus.completion) return false;
   focus.slip = null;
+  focus.completion = null;
   return true;
 }
 
@@ -366,12 +415,16 @@ export function excludeFromFocus(focus: FocusState, key: string): boolean {
 
 export function deleteFocusDate(focus: FocusState, date: string) {
   if (focus.slip && focus.slip.dates.includes(date)) focus.slip = null;
+  if (focus.completion && focus.completion.dates.includes(date)) focus.completion = null;
   if (focus.session && focus.session.dates.includes(date)) focus.session = null;
 }
 
 export function expireFocusDates(focus: FocusState, firstRetainedDate: string, now: number, zone: string) {
   if (focus.slip && focus.slip.dates.some(d => d < firstRetainedDate)) {
     focus.slip = null;
+  }
+  if (focus.completion && focus.completion.dates.some(d => d < firstRetainedDate)) {
+    focus.completion = null;
   }
   const s = focus.session;
   if (!s) return;

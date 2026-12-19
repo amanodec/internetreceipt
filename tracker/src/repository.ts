@@ -67,8 +67,8 @@ function validValuation(v:unknown,consent:0|1){
   return BigInt(v.minorRate)<=1_000_000n*10n**BigInt(digits);
 }
 export function validFocus(f:unknown,excluded:string[],consent:0|1,status:string){
-  if(!record(f)||!keys(f,'badge sound session slip')||typeof f.badge!=='boolean'||typeof f.sound!=='boolean')return false;
-  if(!consent&&(f.session!==null||f.slip!==null))return false;
+  if(!record(f)||!keys(f,'badge sound autoOpen session slip completion')||typeof f.badge!=='boolean'||typeof f.sound!=='boolean'||typeof f.autoOpen!=='boolean')return false;
+  if(!consent&&(f.session!==null||f.slip!==null||f.completion!==null))return false;
   if(f.session!==null){
     const s=f.session;
     if(!record(s)||!keys(s,'id revision mode phase paused focusMs breakMs anchor elapsed breakElapsed deadline watermark policy list startedDate dates browsingMs audioMs opens blocks lastBlockedKey recordingAvailable attributionStopped partial')||
@@ -94,6 +94,14 @@ export function validFocus(f:unknown,excluded:string[],consent:0|1,status:string
       (p.browsingMs===null?(p.audioMs!==null||p.opens!==null):( !integer(p.browsingMs)||!integer(p.audioMs)||p.audioMs>p.browsingMs||!integer(p.opens)))||
       !integer(p.blocks)||typeof p.partial!=='boolean'||!integer(p.breakMs)||p.breakMs>120*MINUTE||typeof p.breakUsed!=='boolean'||
       !Array.isArray(p.dates)||!p.dates.length||p.dates.length>400||!p.dates.every(date))return false;
+  }
+  if(f.completion!==null){
+    if(f.session!==null)return false;
+    const c=f.completion;
+    if(!record(c)||!keys(c,'id phase finishedAt delayed popupAttempted chimePending dates')||
+      !uuid(c.id)||!['focus','break'].includes(String(c.phase))||!integer(c.finishedAt)||
+      typeof c.delayed!=='boolean'||typeof c.popupAttempted!=='boolean'||typeof c.chimePending!=='boolean'||
+      !Array.isArray(c.dates)||!c.dates.length||c.dates.length>400||!c.dates.every(date))return false;
   }
   return true;
 }
@@ -220,6 +228,8 @@ export class Repository {
     if(earlyReminder&&record(state)&&record(state.features))state={...state,features:{...state.features,legacyReminderCleanup:true}};
     const wasV4=record(state)&&state.schema===4;
     if(wasV4)state={...state as object,schema:5,focus:initialFocus(),valuation:null};
+    const earlyFocus=record(state)&&state.schema===5&&record(state.focus)&&keys(state.focus,'badge sound session slip');
+    if(earlyFocus&&record(state)&&record(state.focus))state={...state,focus:{...state.focus,autoOpen:true,completion:null}};
     if(!validState(state))throw Error('Unsupported or invalid control');
     // Users without a previous badge setting receive the default after tracking consent.
     if(legacy||beforeReminder||prior)state.features.badge=state.consent===1;
@@ -234,7 +244,7 @@ export class Repository {
       for(const day of Object.values(days))day.partial=true;
       state.cursor=null;state.recent=[];state.generation++;
       await this.commit(snapshot,days,[]);
-    }else if(priorFeatures||earlyReminder){
+    }else if(priorFeatures||earlyReminder||earlyFocus){
       // Presentation migrations do not change the accounting cursor.
       await this.commit(snapshot,{},[]);
     }

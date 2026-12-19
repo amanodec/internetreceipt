@@ -1,6 +1,6 @@
 import {SiteControls,SiteDirectory} from './site-controls';
 import {FocusPage,FocusPreferences,compactFocusLabel} from './focus-ui';
-import {quantizeFingerprint} from './fingerprint';
+import {playChime} from './chime';
 import { Layers, Settings } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -177,8 +177,9 @@ export function App({popup}:{popup:boolean}){
   const [deleteDate,setDeleteDate]=useState(''),[confirm,setConfirm]=useState<Confirmation|null>(null);
   const [theme,setTheme]=useState<Theme>('system'),[systemDark,setSystemDark]=useState(()=>matchMedia('(prefers-color-scheme: dark)').matches);
   const [valuation,setValuation]=useState<ValuationConfig|null>(null);
+  const [chimeNote,setChimeNote]=useState('');
   const [shareSession,setShareSession]=useState<(ShareSession&{valuation:ValuationConfig|null})|null>(null),shareRef=useRef<(ShareSession&{valuation:ValuationConfig|null})|null>(null);
-  const token=useRef(0),readToken=useRef(0),mutating=useRef(false);
+  const token=useRef(0),readToken=useRef(0),mutating=useRef(false),claimedChime=useRef<string|null>(null);
   const clearPreview=useCallback(()=>{token.current++;shareRef.current=null;setShareSession(null);},[]);
   const accept=(r:Report)=>{setReport(r);setTheme(r.theme);};
   const load=useCallback(async(date?:string,periodKind:Period['kind']='day')=>{
@@ -301,6 +302,24 @@ export function App({popup}:{popup:boolean}){
     if(popup||view!=='receipt'||busy||!report||updatePending||kind!=='day'||report.reminderPending!==date)return;
     if(document.visibilityState==='visible'&&document.hasFocus())void send({kind:'receiptViewed',date});
   },[popup,view,busy,report,kind,date,updatePending]);
+  useEffect(()=>{
+    if(popup||view!=='focus'||busy||!report||updatePending||!report.focus.completion)return;
+    if(document.visibilityState==='visible'&&document.hasFocus())void send({kind:'focusViewed'});
+  },[popup,view,busy,report,updatePending]);
+  useEffect(()=>{
+    const c=report?.focus.completion;
+    if(!c||!c.chimePending||!report?.focus.sound||c.delayed||report.activity==='locked'||claimedChime.current===c.id)return;
+    claimedChime.current=c.id;
+    let live=true;
+    void send({kind:'focusChime',id:c.id}).then(async res=>{
+      if(!res.ok||!res.chime)return;
+      const played=await playChime();
+      if(live&&played==='unavailable'){
+        setChimeNote(c.phase==='break'?'Break finished. Audio playback was blocked here.':'Audio playback was blocked here; your completion receipt is shown.');
+      }
+    });
+    return()=>{live=false;};
+  },[report?.focus.completion?.id,report?.focus.completion?.chimePending,report?.focus.sound,report?.activity]);
   const earned=period?personality(period):null;
   const previous=period&&report?foldPeriod(kind,addDates(period.date,kind==='week'?-7:-1),report.today,report.previousDays,null,report.zone):undefined;
   const copy=period&&report?observation(period,report.voice,report.siteHumor,report.exclusions,previous)?.text??null:null;
@@ -315,7 +334,7 @@ export function App({popup}:{popup:boolean}){
   }
   function wrapped(){if(!report)return;navigate('weekly');changePeriod('week',kind==='week'&&period&&!period.ongoing?period.date:addDates(monday(report.today),-7));}
   function makePreview(mode:Selection['mode']='receipt'){
-    if(updatePending||!report||!period?.total||mode==='personality'&&!earned||mode==='fingerprint'&&!quantizeFingerprint(period)||mode==='valuation'&&!valuation||mutating.current)return;
+    if(updatePending||!report||!period?.total||mode==='personality'&&!earned||mode==='valuation'&&!valuation||mutating.current)return;
     clearPreview();setNotice('');setError('');setView('share');
     const session={period,report,mode,valuation,token:token.current};
     shareRef.current=session;setShareSession(session);window.scrollTo(0,0);
@@ -342,12 +361,43 @@ export function App({popup}:{popup:boolean}){
   const deletable=report?[...new Set([...report.dates,...report.archiveDates,...report.focusDates])].sort().reverse():[];
   const deleteSelected=deletable.includes(deleteDate)?deleteDate:deletable[0]??'';
   const nudge=popup&&!!report?.reminderPending&&status==='on';
+  const focusCompletion=popup&&report&&!report.focus.session?report.focus.completion:null;
+  const focusSlip=report?.focus.slip??null;
   const statusRow=<><div className="status-row"><span className={'status '+(status==='on'?'active':'')}><span aria-hidden="true" className="status-dot"/>{statusText}</span>{popup&&(!nudge||showSummary)&&report?.day?.cutoff?<span className="small quiet popup-updated">Updated {time(report.day.cutoff,report.zone)}</span>:null}{status==='on'||status==='paused'?<button className="text-button" disabled={mutating.current||updatePending&&status==='paused'} onClick={()=>void act({kind:status==='on'?'pause':'resume'})}>{status==='on'?'Pause':'Resume'}</button>:null}</div>{!popup&&report?.activity&&activityDetail[report.activity]&&<p className="small quiet activity-detail">{activityDetail[report.activity]}</p>}</>;
   const feedback=<>{updatePending&&<p className="small quiet" role="status">Your saved receipt is available. InternetReceipt’s background update is pending. Reload the installed extension or quit and reopen Brave. Keep the same folder and profile.</p>}{report?.guardProblem&&<p role="alert">Site prompts unavailable. Save a rule in Website controls to retry.</p>}{notice&&<p role="status" className="small quiet">{notice}</p>}{error&&<section className="stack alert" role="alert"><p>{error}</p><p className="small quiet">Keep InternetReceipt installed. Removing the extension can erase its saved receipts.</p><div className="actions"><Button disabled={busy} onClick={()=>void load(selected,kind)}>Retry</Button>{popup?<Button onClick={()=>void open('settings')}>Recovery settings</Button>:<><Button disabled={busy} onClick={()=>void act({kind:'pause'})}>Stop tracking</Button><Button danger disabled={busy} onClick={reset}>Erase everything and stop</Button></>}</div></section>}{!report&&!error&&<p className="quiet" role="status">Updating…</p>}</>;
-  const popupFocus=report?.focus.session?compactFocusLabel(report.focus.session):'Focus';
-  if(popup)return <main className="popup"><header className="popup-header"><Brand onClick={()=>void open('overview')}/><div className="popup-header-actions">{status!=='off'&&<button className="text-btn popup-focus-link" onClick={()=>void open('focus')}>{popupFocus}</button>}<button className="icon-btn" aria-label="Open settings" title="Settings" onClick={()=>void open('settings')}><Settings size={20}/></button></div></header>{statusRow}{feedback}
+  const popupFocus=report?.focus.session?compactFocusLabel(report.focus.session):focusCompletion?(focusCompletion.phase==='break'?'Break done':'Focus done'):'Focus';
+  if(popup)return <main className="popup"><header className="popup-header"><Brand onClick={()=>void open('overview')}/><div className="popup-header-actions">{status!=='off'&&<button className="text-btn popup-focus-link" onClick={()=>void open('focus')}>{focusCompletion&&<span className="popup-focus-dot" aria-hidden="true"/>}{popupFocus}</button>}<button className="icon-btn" aria-label="Open settings" title="Settings" onClick={()=>void open('settings')}><Settings size={20}/></button></div></header>{statusRow}{feedback}
     {status==='off'?<section className="stack"><h1>Your internet, itemized.</h1><p>See a private estimate of where your browsing time goes.</p><Button primary onClick={()=>void open()}>Set up InternetReceipt ↗</Button></section>:report&&<section className="popup-content">
       {nudge&&<div className="receipt-nudge" role="status"><span className="receipt-nudge-dot" aria-hidden="true"/><div><strong>Your daily receipt is ready.</strong><p className="small quiet">{report.reminderPending!==report.today?dateText(report.reminderPending!):'Take a moment to see where your internet time went.'}</p></div></div>}
+      {focusCompletion&&<section className="focus-nudge stack tight" role="status" aria-label={focusCompletion.phase==='break'?'Break complete':'Focus session ended'}>
+        <div className="focus-nudge-head">
+          <Art id="diver" />
+          <div className="focus-nudge-copy">
+            <div className="focus-nudge-meta">
+              <span className="sample-stamp">{focusCompletion.phase==='break'?'Break complete':'Focus complete'}</span>
+              {focusCompletion.delayed&&<span className="quiet small">While away</span>}
+            </div>
+            <strong>{focusCompletion.phase==='break'?'Break ended.':focusSlip?`${duration(focusSlip.elapsedMs)} focused.`:'Focus session ended.'}</strong>
+            {focusCompletion.phase==='focus'?<>
+              {report.voice!=='off'&&<p className="small">Back at the surface.</p>}
+              {focusSlip&&<p className="small quiet mono">{focusSlip.browsingMs===null?'Browsing unavailable':focusSlip.browsingMs===0?'No browsing recorded':`${duration(focusSlip.browsingMs)} browsing`}{focusSlip.blocks>0?` · ${focusSlip.blocks} blocked`:''}</p>}
+            </>:<p className="small quiet">Ready to start another Focus session when you are.</p>}
+          </div>
+        </div>
+        {chimeNote&&<p className="small quiet">{chimeNote}</p>}
+        <div className="focus-nudge-actions">
+          {focusCompletion.phase==='focus'
+            ?(focusSlip&&focusSlip.breakMs>0&&!focusSlip.breakUsed
+              ?<button type="button" className="button primary" disabled={busy} onClick={()=>void act({kind:'focusBreak'})}>Start {duration(focusSlip.breakMs)} break</button>
+              :<Action disabled={busy} onClick={async()=>{await act({kind:'focusAcknowledge'});await open('focus');}}>View Focus receipt</Action>)
+            :<Action disabled={busy} onClick={async()=>{await act({kind:'focusAcknowledge'});await open('focus');}}>Start another Focus</Action>}
+          <div className="focus-nudge-links">
+            {focusCompletion.phase==='focus'&&focusSlip&&focusSlip.breakMs>0&&!focusSlip.breakUsed&&<button type="button" className="text-btn" disabled={busy} onClick={async()=>{await act({kind:'focusAcknowledge'});await open('focus');}}>View receipt</button>}
+            {focusCompletion.phase==='break'&&focusSlip&&<button type="button" className="text-btn" disabled={busy} onClick={async()=>{await act({kind:'focusAcknowledge'});await open('focus');}}>View receipt</button>}
+            <button type="button" className="text-btn" disabled={busy} onClick={()=>void act({kind:'focusAcknowledge'})}>Dismiss</button>
+          </div>
+        </div>
+      </section>}
       {(!nudge||showSummary)&&<><Summary report={report} popup/>{!busy&&report.reachedSite&&<p className="popup-budget" role="status"><bdi>{report.reachedSite}</bdi> · Daily budget reached</p>}
       {(earned||copy)&&<div className="popup-character">{earned&&<Art id={earned.id}/>}<div>{earned&&<h2>{characters[earned.id].title}</h2>}{copy&&<p>{copy}</p>}</div></div>}
       {!earned&&period&&period.total>0&&<button className="text-btn personality-status" onClick={()=>void open('overview')}>Why no personality for this period?</button>}</>}
@@ -382,10 +432,10 @@ export function App({popup}:{popup:boolean}){
         <section className="settings-group stack"><h3>Delete data</h3>{deletable.length>0&&<><label className="label delete-picker">Delete a date<SelectControl aria-label="Delete a date" value={deleteSelected} onChange={e=>setDeleteDate(e.target.value)}>{deletable.map(d=><option key={d} value={d}>{dateText(d)}{report.dates.includes(d)?'':report.archiveDates.includes(d)?' · numbers archive':' · Focus timer'}</option>)}</SelectControl></label><Button danger disabled={busy} onClick={()=>eraseDate(deleteSelected)}>Delete date</Button></>}<p className="quiet small">Encrypted records and their non-extractable key stay in this profile. Removing InternetReceipt can erase both. Update by reloading in the same folder and profile. Anyone with access to the unlocked profile can view the private receipt. Clearing browser history is separate. Saved and shared images remain outside extension control.</p><Button danger disabled={busy} onClick={reset}>Erase everything and stop</Button></section>
       </>
     }}/>}
-    {report&&status!=='off'&&view==='focus'&&!updatePending&&<FocusPage report={report} busy={busy} act={act} loadList={loadFocusList} refresh={async()=>{await load(selected,kind);}} onOpenDaily={d=>{changePeriod('day',d);navigate('receipt');}}/>}
+    {report&&status!=='off'&&view==='focus'&&!updatePending&&<FocusPage report={report} busy={busy} act={act} loadList={loadFocusList} refresh={async()=>{await load(selected,kind);}} onOpenDaily={d=>{changePeriod('day',d);navigate('receipt');}} chimeNote={chimeNote}/>}
     {report&&status!=='off'&&site!==null&&<SiteControls key={site} site={site} report={report} close={()=>manage(null)} save={command=>{manage(null);void act(command);}}/>}
     {report&&status!=='off'&&period&&view==='overview'&&<section className="overview"><div className="page-heading"><h1>Overview</h1><PeriodNav period={period} today={report.today} first={first} change={changePeriod}/><p className="quiet">{period.coverage} · {report.zone}{period.days.some(d=>d.cutoff>0)&&<> · Updated {time(Math.max(...period.days.map(d=>d.cutoff)),report.zone)}</>}</p></div>{recovery&&<section className="stack overview-notice"><p>A recovered estimate is available for this date.</p><Button onClick={()=>navigate('receipt')}>View recovered receipt</Button></section>}<Overview manage={manageSite} key={`${period.kind}-${period.date}`} period={period} copy={copy} receipt={()=>navigate('receipt')} wrapped={wrapped} inspect={d=>{if(d>=first&&d<=report.today)changePeriod('day',d);}} exclude={exclude} exclusions={report.exclusions} sharePersonality={()=>makePreview('personality')} recapReady={report.recapReady} today={report.today} first={first} cutoff={report.cutoff}/></section>}
-    {report&&status!=='off'&&period&&view==='receipt'&&<section className="private-view"><div className="private-layout"><div className="private-head"><h1>Private receipt</h1><PeriodNav period={period} today={report.today} first={first} change={changePeriod}/><div className="private-meta quiet small"><span>{recovery&&!showRecorded?'Recovered from Brave history':period.coverage}</span><span>{report.zone}{(!recovery||showRecorded)&&period.days.some(d=>d.cutoff>0)&&<> · Updated {time(Math.max(...period.days.map(d=>d.cutoff)),report.zone)}</>}</span></div></div><div className="private-receipt-col">{recovery&&!showRecorded?<RecoveredPaper receipt={recovery}/>:<Paper period={period} copy={copy}/>}</div><aside className="private-actions">{recovery&&!showRecorded?<><span className="sample-stamp">Private · Recovered</span><h2>Recovered receipt</h2><p>Saved from Brave history after reinstalling. The figures are approximate and may overlap with recorded activity.</p><Action secondary onClick={()=>setShowRecorded(true)}>Show recorded receipt</Action><Button danger disabled={busy} onClick={()=>eraseDate(period.date)}>Delete this date</Button></>:<>{recovery&&<Button onClick={()=>setShowRecorded(false)}>Show recovered receipt</Button>}<span className="sample-stamp">Private</span><h2>Keep a little piece of your internet.</h2><p>Website names start hidden. Choose exactly what appears in the image.</p>{!earned&&<p className="quiet small">{personalityUnavailable(period)}</p>}<Action disabled={busy||!period.total} onClick={()=>makePreview()}>Make a shareable receipt</Action>{earned&&<Action secondary disabled={busy} onClick={()=>makePreview('personality')}>Share personality</Action>}{kind==='week'&&quantizeFingerprint(period)&&<Action secondary disabled={busy} onClick={()=>makePreview('fingerprint')}>Make fingerprint</Action>}{report.focus.slip&&report.focus.slip.dates.some(d=>d>=period.date&&d<=period.end)&&<Button onClick={()=>navigate('focus')}>Latest Focus receipt ({duration(report.focus.slip.elapsedMs)})</Button>}{kind==='day'&&period.recordedDates>0&&<Button danger disabled={busy} onClick={()=>eraseDate(period.date)}>Delete this date</Button>}<p className="quiet small">Review the actual image before saving or sharing.</p><ValuationPanel period={period} valuation={valuation} busy={busy} save={saveValuation} share={()=>makePreview('valuation')}/></>}</aside></div></section>}
+    {report&&status!=='off'&&period&&view==='receipt'&&<section className="private-view"><div className="private-layout"><div className="private-head"><h1>Private receipt</h1><PeriodNav period={period} today={report.today} first={first} change={changePeriod}/><div className="private-meta quiet small"><span>{recovery&&!showRecorded?'Recovered from Brave history':period.coverage}</span><span>{report.zone}{(!recovery||showRecorded)&&period.days.some(d=>d.cutoff>0)&&<> · Updated {time(Math.max(...period.days.map(d=>d.cutoff)),report.zone)}</>}</span></div></div><div className="private-receipt-col">{recovery&&!showRecorded?<RecoveredPaper receipt={recovery}/>:<Paper period={period} copy={copy}/>}</div><aside className="private-actions">{recovery&&!showRecorded?<><span className="sample-stamp">Private · Recovered</span><h2>Recovered receipt</h2><p>Saved from Brave history after reinstalling. The figures are approximate and may overlap with recorded activity.</p><Action secondary onClick={()=>setShowRecorded(true)}>Show recorded receipt</Action><Button danger disabled={busy} onClick={()=>eraseDate(period.date)}>Delete this date</Button></>:<>{recovery&&<Button onClick={()=>setShowRecorded(false)}>Show recovered receipt</Button>}<span className="sample-stamp">Private</span><h2>Keep a little piece of your internet.</h2><p>Website names start hidden. Choose exactly what appears in the image.</p>{!earned&&<p className="quiet small">{personalityUnavailable(period)}</p>}<Action disabled={busy||!period.total} onClick={()=>makePreview()}>Make a shareable receipt</Action>{earned&&<Action secondary disabled={busy} onClick={()=>makePreview('personality')}>Share personality</Action>}{report.focus.slip&&report.focus.slip.dates.some(d=>d>=period.date&&d<=period.end)&&<Button onClick={()=>navigate('focus')}>Latest Focus receipt ({duration(report.focus.slip.elapsedMs)})</Button>}{kind==='day'&&period.recordedDates>0&&<Button danger disabled={busy} onClick={()=>eraseDate(period.date)}>Delete this date</Button>}<p className="quiet small">Review the actual image before saving or sharing.</p><ValuationPanel period={period} valuation={valuation} busy={busy} save={saveValuation} share={()=>makePreview('valuation')}/></>}</aside></div></section>}
     {report&&status!=='off'&&period&&view==='weekly'&&kind==='week'&&<Weekly key={period.date} period={period} copy={copy} shift={weeklyShift(period,report.previousDays,report.zone)} exit={()=>navigate('overview')} receipt={()=>navigate('receipt')} share={()=>makePreview()} sharePersonality={()=>makePreview('personality')}/>}
     {report&&status!=='off'&&view==='share'&&(shareSession?<ShareEditor key={shareSession.token} period={shareSession.period} initialMode={shareSession.mode} voice={shareSession.report.voice} siteHumor={shareSession.report.siteHumor} exclusions={shareSession.report.exclusions} valuation={shareSession.valuation} cutoff={`Recorded through ${time(Math.max(...shareSession.period.days.map(d=>d.cutoff)),shareSession.report.zone)} (${shareSession.report.zone})`} validate={model=>validatePreview(shareSession,model)} expire={()=>{clearPreview();setNotice('This preview expired. Create a fresh preview.');}} back={()=>navigate('receipt')}/>:<section className="stack"><h1>Preview expired</h1><p>Review a fresh image with your current records and settings.</p><Button disabled={busy||!period?.total} primary onClick={()=>makePreview()}>Refresh preview</Button><Button onClick={()=>navigate('receipt')}>Private receipt</Button></section>)}
     {confirm&&<Confirm title={confirm.title} action={confirm.action} close={()=>setConfirm(null)} proceed={()=>{const command=confirm.command;setConfirm(null);void act(command);}}><p>{confirm.message}</p></Confirm>}

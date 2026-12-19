@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Download, LockKeyhole, Share2 } from 'lucide-react';
 import type { ValuationConfig, Voice } from './core';
 import { characters } from './characters';
-import { FINGERPRINT_LABELS, fingerprintEligibility, quantizeFingerprint } from './fingerprint';
 import { personality, observation, siteObservation, type Period } from './period';
 import { emptySelection, filename, highlights, maxNames, project, selectSite, type PrintStyle, type PublicPrint, type Ratio, type Selection } from './projection';
 import { dimensions, duration, ratioLabel, renderPrint, styleLabel, type RenderedPrint } from './print';
@@ -47,8 +46,6 @@ export function ShareEditor({period,initialMode,voice,siteHumor,exclusions,valua
   validate:(model:PublicPrint)=>Promise<boolean>;expire:()=>void;back:()=>void;
 }){
   const earned=personality(period);
-  const fingerprintVector=quantizeFingerprint(period);
-  const fingerprintIssue=fingerprintEligibility(period);
   const [selection,setSelection]=useState<Selection>(()=>({...emptySelection(),mode:initialMode}));
   const [disclosure,setDisclosure]=useState<Disclosure>('numbers'),[style,setStyle]=useState<PrintStyle>('original'),[ratio,setRatio]=useState<Ratio>('portrait');
   const [zoom,setZoom]=useState(false),[announcement,setAnnouncement]=useState(''),[pending,setPending]=useState(false),[nativeFailed,setNativeFailed]=useState(false);
@@ -77,8 +74,8 @@ export function ShareEditor({period,initialMode,voice,siteHumor,exclusions,valua
       setAnnouncement(result==='failed'&&action==='save'?'Could not request the download. Check your browser’s download settings and try again.':messages[result]);
     }finally{locked.current=false;setPending(false);}
   };
-  const suffix=model.mode==='personality'?'personality PNG':model.mode==='fingerprint'?'fingerprint PNG':model.mode==='valuation'?'valuation PNG':count?`PNG with ${count} website${count===1?'':'s'}`:'PNG · 0 websites';
-  const printModes:(Selection['mode'])[]=['receipt','personality',...(period.kind==='week'?['fingerprint' as const]:[]),...(valuation?['valuation' as const]:[])];
+  const suffix=model.mode==='personality'?'personality PNG':model.mode==='valuation'?'valuation PNG':count?`PNG with ${count} website${count===1?'':'s'}`:'PNG · 0 websites';
+  const printModes:(Selection['mode'])[]=['receipt','personality',...(valuation?['valuation' as const]:[])];
   const needsAck=model.mode==='valuation'&&!valuationAck;
   return <section className="share-editor">
     <div className="editor-controls">
@@ -86,7 +83,7 @@ export function ShareEditor({period,initialMode,voice,siteHumor,exclusions,valua
       <h1>Make it yours.</h1>
       <fieldset disabled={pending} className="share-options">
         <legend className="sr-only">Share options</legend>
-        <fieldset className="segmented mode-select"><legend className="sr-only">Print content</legend>{printModes.map(mode=><label key={mode}><input type="radio" name="print-mode" checked={selection.mode===mode} disabled={mode==='personality'&&!earned||mode==='fingerprint'&&!fingerprintVector||mode==='valuation'&&!valuation} onChange={()=>setMode(mode)}/><span>{mode==='receipt'?'Receipt':mode==='personality'?'Personality only':mode==='fingerprint'?'Fingerprint':'Hypothetical value'}</span></label>)}</fieldset>
+        <fieldset className="segmented mode-select"><legend className="sr-only">Print content</legend>{printModes.map(mode=><label key={mode}><input type="radio" name="print-mode" checked={selection.mode===mode} disabled={mode==='personality'&&!earned||mode==='valuation'&&!valuation} onChange={()=>setMode(mode)}/><span>{mode==='receipt'?'Receipt':mode==='personality'?'Personality only':'Hypothetical value'}</span></label>)}</fieldset>
         {model.mode==='receipt'?<>
           <fieldset className="disclosure"><legend>Website names</legend>{([{value:'numbers',label:'Numbers only'},{value:'highlights',label:'Highlights'},{value:'choose',label:'Choose websites'}] as const).map(item=><label className="choice" key={item.value}><input type="radio" name="disclosure" checked={disclosure===item.value} onChange={()=>chooseDisclosure(item.value)}/>{item.label}</label>)}
             <p className="quiet small" aria-live="polite">{count} website{count===1?'':'s'} visible. {model.hiddenMs?`${duration(model.hiddenMs)} hidden.`:'All recorded sites shown.'}</p>
@@ -99,20 +96,16 @@ export function ShareEditor({period,initialMode,voice,siteHumor,exclusions,valua
             {generic&&<label className="choice"><input type="checkbox" checked={selection.observation} onChange={e=>setSelection(s=>({...s,observation:e.target.checked}))}/><span>Playful observation<small>{generic.text}</small></span></label>}
             {proposedJoke&&<label className="choice joke-option"><input type="checkbox" checked={selection.joke===proposedJoke.key} onChange={e=>setSelection(s=>({...s,joke:e.target.checked?proposedJoke.key!:null}))}/><span>Include this site joke<small>{proposedJoke.text}</small></span></label>}
           </fieldset>}
-        </>:model.mode==='fingerprint'?<div className="stack tight">
-          <p className="editor-note"><LockKeyhole size={18}/>Art from four coarse weekly bins, title and wordmark only. Similar weeks look alike, and broad habits may be inferred. Repeated shares can match.</p>
-          <details className="small quiet"><summary>How this fingerprint was shaped (private)</summary><ul><li>{FINGERPRINT_LABELS.density[model.vector.densityBin]}</li><li>{FINGERPRINT_LABELS.curve[model.vector.curveBin]}</li><li>{FINGERPRINT_LABELS.whorl[model.vector.whorlBin]}</li><li>{FINGERPRINT_LABELS.branch[model.vector.branchBin]}</li></ul></details>
-        </div>:model.mode==='valuation'?<div className="stack tight">
+        </>:model.mode==='valuation'?<div className="stack tight">
           <p className="editor-note"><LockKeyhole size={18}/>Prints only the hypothetical total, currency code, mandatory disclaimer, and brand footer. No hourly rate, browsing duration, date, or websites are included.</p>
           <label className="choice"><input type="checkbox" checked={valuationAck} onChange={e=>setValuationAck(e.target.checked)}/>I understand viewers see this amount and currency and could infer my rate if they know my browsing time.</label>
         </div>:<p className="editor-note"><LockKeyhole size={18}/>Only the illustration, title, fixed caption and wordmark print. The title may suggest a browsing habit.</p>}
-        {period.kind==='week'&&fingerprintIssue&&<p className="quiet small">{fingerprintIssue}</p>}
         <Choices label="Style" values={styles} selected={style} onChange={setStyle}/>
         <Choices label="Size" values={ratios} selected={ratio} onChange={setRatio} disabled={value=>model.mode==='receipt'&&count>maxNames(value)} format/>
         {model.mode==='receipt'&&count>4&&<p className="quiet small">Hide at least {count-4} website{count===5?'':'s'} to use Square.</p>}
       </fieldset>
       <div className="delivery-actions">
-        <p className="small" aria-live="polite">{model.mode==='personality'?'Personality only · no dates or statistics':model.mode==='fingerprint'?'Fingerprint only · no websites, dates, or exact figures':model.mode==='valuation'?'Hypothetical total only · no rate, duration, dates, or sites':`${count} website${count===1?'':'s'} visible${model.hiddenMs?' · Totals include hidden sites':''}`}</p>
+        <p className="small" aria-live="polite">{model.mode==='personality'?'Personality only · no dates or statistics':model.mode==='valuation'?'Hypothetical total only · no rate, duration, dates, or sites':`${count} website${count===1?'':'s'} visible${model.hiddenMs?' · Totals include hidden sites':''}`}</p>
         {model.mode==='receipt'&&period.partial&&<p className="quiet small">Some time may be missing from this estimate.</p>}
         {native&&<button className="button primary save-btn" disabled={pending||!preview||needsAck} onClick={()=>void deliverImage('share')}><Share2 size={19}/>Share image{model.mode==='receipt'&&count?` with ${count} website${count===1?'':'s'}`:''}</button>}
         <button className={`button ${native?'secondary':'primary'} save-btn`} disabled={pending||!preview||needsAck} onClick={()=>void deliverImage('save')}><Download size={19}/>Save {suffix}</button>
@@ -123,7 +116,7 @@ export function ShareEditor({period,initialMode,voice,siteHumor,exclusions,valua
     <div className="preview-region">
       <div className="preview-toolbar"><span>Preview only · {dimensions[ratio].join(' × ')} px</span><button className="text-btn" onClick={()=>setZoom(v=>!v)}>{zoom?'Fit preview':'Zoom preview'}</button></div>
       <div className={`preview-stage ${zoom?'zoomed':''} ratio-${ratio}`}>
-        {preview?<img className="print-preview" src={preview.url} alt={model.mode==='personality'?`${characters[model.character].title} personality print. Text equivalent below.`:model.mode==='fingerprint'?'Internet Fingerprint print. Text equivalent below.':model.mode==='valuation'?'Hypothetical value print. Text equivalent below.':'Shareable receipt print. Text equivalent below.'}/>:<div className="preview-placeholder" role={failure?'alert':'status'}>{failure?<><p>{failure}</p><button className="button secondary" onClick={retry}>Retry</button></>:'Rendering your print…'}</div>}
+        {preview?<img className="print-preview" src={preview.url} alt={model.mode==='personality'?`${characters[model.character].title} personality print. Text equivalent below.`:model.mode==='valuation'?'Hypothetical value print. Text equivalent below.':'Shareable receipt print. Text equivalent below.'}/>:<div className="preview-placeholder" role={failure?'alert':'status'}>{failure?<><p>{failure}</p><button className="button secondary" onClick={retry}>Retry</button></>:'Rendering your print…'}</div>}
       </div>
       {model.mode==='receipt'&&<p className="preview-cutoff quiet">{period.coverage} · {cutoff}</p>}
       {preview&&<>{preview.notices.map(note=><p key={note} className="quiet small preview-cutoff">{note}</p>)}<details className="preview-equivalent"><summary>Printable content as text</summary><div className="print-equivalent">{preview.text.map((line,index)=><p key={index}>{line}</p>)}</div></details></>}

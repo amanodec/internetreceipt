@@ -195,3 +195,19 @@ it.each(['off','on','paused'] as const)('upgrades v4 %s to v5 preserving rules, 
   expect(migrated.state.features.rules).toEqual(snapshot.state.features.rules);
   expect((await repo.days(migrated,[day.date]))[day.date]).toEqual(day);
 });
+
+it('upgrades an earlier 4-key schema-5 focus state in place without losing an active slip or session',async()=>{
+  const name=crypto.randomUUID(),repo=new Repository(name),snapshot=await repo.read();
+  snapshot.state.status='paused';snapshot.state.consent=1;
+  const slipId=crypto.randomUUID();
+  const slip={id:slipId,finishedAt:1797590000000,mode:'timed' as const,plannedMs:1500000,elapsedMs:1500000,early:false,delayed:false,browsingMs:null,audioMs:null,opens:null,blocks:0,partial:false,breakMs:300000,breakUsed:false,dates:['2026-12-18']};
+  snapshot.state.focus.slip=slip;
+  await repo.commit(snapshot,{},[]);
+  const {autoOpen,completion,...legacyFocus}=snapshot.state.focus;
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...snapshot.state,focus:legacyFocus})));
+  await rawEdit(name,store=>store.put({iv,bytes},'control'));
+  const upgraded=await repo.read();
+  expect(upgraded.state.focus).toEqual({...legacyFocus,autoOpen:true,completion:null});
+  expect((await repo.read()).revision).toBe(upgraded.revision);
+});

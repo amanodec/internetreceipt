@@ -1,5 +1,5 @@
 """Offline packaged Priority 2 verification in disposable Brave/Chrome profiles.
-Tests Focus timer/restrictions/slip/break/paused-tracking, Internet Fingerprint (all 9 style x ratio),
+Tests Focus timer/restrictions/slip/break/paused-tracking
 and Time Valuation (private slip, Edit/Turn off, 9 style x ratio public prints, stale invalidation).
 All dates, sites, rates, and durations are synthetic.
 """
@@ -114,8 +114,11 @@ with TemporaryDirectory(prefix='internetreceipt-p2-') as temp, sync_playwright()
             guard.screenshot(path=str(review / 'p2-focus-slip.png'))
         guard.get_by_role('button', name='Return to focus', exact=True).click()
         guard.wait_for_url('**/options.html#focus')
-        assert site.evaluate("document.querySelector('textarea').value==='keep-draft'")
-        guard.close(); site.close()
+        end = time.monotonic() + 5
+        while time.monotonic() < end and not site.is_closed():
+            app.wait_for_timeout(50)
+        assert site.is_closed()
+        guard.close()
 
         # Finish Focus -> Focus Receipt -> Start break -> Cancel break preserves slip -> Dismiss
         app.bring_to_front()
@@ -143,7 +146,7 @@ with TemporaryDirectory(prefix='internetreceipt-p2-') as temp, sync_playwright()
         app.get_by_text('Browsing unavailable', exact=True).wait_for()
         app.get_by_role('button', name='Dismiss', exact=True).click()
 
-        # 3. Seed completed week -> Fingerprint (9 combos) & Time Valuation (9 combos)
+        # 3. Seed completed week -> Time Valuation (9 combos)
         week_start = app.evaluate(SEED_WEEK)
         app.reload()
         app.evaluate(CAPTURE)
@@ -155,8 +158,6 @@ with TemporaryDirectory(prefix='internetreceipt-p2-') as temp, sync_playwright()
             print('READ RESULT:', app.evaluate("chrome.runtime.sendMessage({kind:'read'})"), flush=True)
             raise
         app.locator('input[type=date]').fill(week_start)
-        app.get_by_role('button', name='Make fingerprint', exact=True).wait_for()
-        app.get_by_role('button', name='Make fingerprint', exact=True).click()
 
         def wait_preview():
             for _ in range(70):
@@ -171,29 +172,7 @@ with TemporaryDirectory(prefix='internetreceipt-p2-') as temp, sync_playwright()
                 control.locator('..').click()
             wait_preview()
 
-        wait_preview()
-        for style in STYLES:
-            radio('Style', style)
-            for ratio, size in RATIOS.items():
-                radio('Size', ratio)
-                src = app.locator('.print-preview').get_attribute('src')
-                data = base64.b64decode(app.evaluate("async u=>window.bytes(window.testBlobs.get(u))", src))
-                png_check(data, size, forbidden=('example.com', 'example.org', week_start))
-                if os.environ.get('IR_REVIEW_DIR') and style == 'Original' and ratio == 'Portrait':
-                    (review / 'p2-fingerprint-original-portrait.png').write_bytes(data)
-                if os.environ.get('IR_REVIEW_DIR') and style == 'Midnight' and ratio == 'Square':
-                    (review / 'p2-fingerprint-midnight-square.png').write_bytes(data)
-                if os.environ.get('IR_REVIEW_DIR') and style == 'Terminal' and ratio == 'Story':
-                    (review / 'p2-fingerprint-terminal-story.png').write_bytes(data)
-        eq_text = app.locator('.print-equivalent').inner_text()
-        assert 'example.com' not in eq_text and week_start not in eq_text
-        with app.expect_download() as ev:
-            app.get_by_role('button', name='Save fingerprint PNG', exact=True).click()
-        assert ev.value.suggested_filename == 'internetreceipt-fingerprint.png'
-        app.get_by_text('Download requested.', exact=True).wait_for()
-
-        # Back to private receipt -> Time Valuation
-        app.get_by_role('button', name='← Private receipt', exact=True).click()
+        # Time Valuation
         app.get_by_role('button', name='What would this time be worth?', exact=True).click()
         app.get_by_label('Currency').select_option('INR')
         app.get_by_label('Hourly rate', exact=False).fill('500')

@@ -42,3 +42,22 @@ it('does not resume a stale decision or close a replacement document',async()=>{
   expect(get).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
 });
+
+it('closes only a verified matching blocked website tab when dismissing a Focus slip',async()=>{
+  const remove=vi.fn(async()=>{});
+  const get=vi.fn(async()=>({id:binding.source,windowId:binding.window,active:false,incognito:false,url:'https://example.com/watch?v=1'}));
+  vi.stubGlobal('chrome',{tabs:{update:vi.fn(),remove,get},runtime:{getURL:()=>url,getContexts:async()=>[]}});
+  const guard=new ChromeGuard(async()=>({candidate:null,idle:'active',reason:'no-site'}));
+  await guard.dismiss({...binding,action:'Focus'},helperId,()=>true);
+  expect(remove).toHaveBeenCalledExactlyOnceWith(binding.source);
+  for(const bad of [{active:true},{url:'https://example.org'},{pendingUrl:'https://example.org'},{windowId:2},{incognito:true}]){
+    remove.mockClear();
+    get.mockResolvedValueOnce({id:binding.source,windowId:binding.window,active:false,incognito:false,url:'https://example.com/',...bad});
+    await guard.dismiss({...binding,action:'Focus'},helperId,()=>true);
+    expect(remove).not.toHaveBeenCalled();
+  }
+  remove.mockClear();
+  await guard.dismiss(binding,helperId,()=>true);
+  await guard.dismiss({...binding,action:'Focus'},helperId,()=>false);
+  expect(remove).not.toHaveBeenCalled();
+});

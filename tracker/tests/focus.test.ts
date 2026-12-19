@@ -6,6 +6,7 @@ import { FocusBadge, ToolbarBadge, type BadgeDisplay, type GlobalBadgeView } fro
 import type { BrowserPort, Sample } from '../src/browser';
 import { arbitrate, edit, type Binding } from '../src/policy';
 import type { GuardPort } from '../src/guard';
+import type { ReminderPort } from '../src/reminder';
 import { initial, newDay, observe, total } from '../src/core';
 import {
   cancelFocus,
@@ -313,6 +314,7 @@ class FakeGuard implements GuardPort {
   docId = 'a'.repeat(32);
   shown = 0;
   resumed = 0;
+  dismissed: number[] = [];
   constructor(private browser: FakeFocusBrowser, private onShow?: () => void) {}
   async schedule() {}
   async prepare() { return this.helperTab; }
@@ -326,6 +328,9 @@ class FakeGuard implements GuardPort {
     this.resumed++;
     this.browser.next = { candidate: { site: b.key, tab: b.source, window: b.window, sound: false }, idle: 'active' };
     this.onShow?.();
+  }
+  async dismiss(b: Binding) {
+    this.dismissed.push(b.source);
   }
   changed() {}
 }
@@ -383,14 +388,29 @@ it('enforces Focus precedence over site budgets/visits, counts distinct entries,
   const mid = await coord.command({ kind: 'read' });
   expect(mid.ok && mid.report?.focus.session?.blocks).toBe(1);
 
-  // End session from the Focus slip (minutes: 0) -> resumes a.com and immediately applies Mindful budget before visit!
-  const endAns = await coord.command({ kind: 'answer', id: fSlip1.ok ? fSlip1.slip!.id : '', minutes: 0 }, sender);
+  // Returning to focus (minutes: null) closes the blocked source tab without ending the session.
+  const backAns = await coord.command({ kind: 'answer', id: fSlip2.ok ? fSlip2.slip!.id : '', minutes: null }, sender);
+  expect(backAns.ok).toBe(true);
+  expect(guard.dismissed).toEqual([1]);
+
+  // Re-visiting a disallowed site re-presents the Focus slip cleanly.
+  browser.next = { candidate: { site: 'a.com', tab: 1, window: 1, sound: false }, idle: 'active' };
+  browser.clock += 1000;
+  await coord.event({ kind: 'refresh' });
+  await new Promise(r => setTimeout(r, 100));
+  const fSlip3 = await coord.command({ kind: 'slip' }, sender);
+  expect(fSlip3.ok && fSlip3.slip?.action).toBe('Focus');
+
+  // End session from the Focus slip (minutes: 0) -> resumes a.com without closing it and immediately applies Mindful budget before visit!
+  const dismissedCount = guard.dismissed.length;
+  const endAns = await coord.command({ kind: 'answer', id: fSlip3.ok ? fSlip3.slip!.id : '', minutes: 0 }, sender);
+  expect(guard.dismissed.length).toBe(dismissedCount);
   expect(endAns.ok).toBe(true);
   await new Promise(r => setTimeout(r, 100));
   const afterEnd = await coord.command({ kind: 'slip' }, sender);
   expect(afterEnd.ok && afterEnd.slip?.action).toBe('Mindful');
   const finalRead = await coord.command({ kind: 'read' });
-  expect(finalRead.ok && finalRead.report?.focus.slip?.blocks).toBe(1);
+  expect(finalRead.ok && finalRead.report?.focus.slip?.blocks).toBe(2);
 
   // Direct arbitrate check: Gentle rule retains noticed without OS alert when Focus wins.
   const s = initial('UTC');
@@ -402,4 +422,231 @@ it('enforces Focus precedence over site budgets/visits, counts distinct entries,
   expect(arbitrate(s.features, d, { site: 'a.com', tab: 1, window: 1 }, fSess)).toBe(false);
   expect(s.features.pending?.action).toBe('Focus');
   expect(s.features.rules['a.com']?.noticed).toBe(true);
+});
+
+class FakeFocusReminder implements ReminderPort {
+  scheduled: number | null = null;
+  shown = false;
+  title = 'InternetReceipt';
+  popups = 0;
+  attempts = 0;
+  foreground = true;
+  throwOnOpen = false;
+  async allowed() { return false; }
+  async schedule(when: number | null) { this.scheduled = when; }
+  async indicator(show: boolean, title?: string) {
+    this.shown = show;
+    this.title = show ? (title ?? 'InternetReceipt · Daily receipt ready') : 'InternetReceipt';
+  }
+  async openPopup(_idle: number, current: () => boolean) {
+    if (!current()) return;
+    this.attempts++;
+    if (this.throwOnOpen) throw new Error('openPopup failed');
+    if (this.foreground) this.popups++;
+  }
+  async revoke() {}
+}
+
+function setupCompletionHarness() {
+  const repo = new Repository(crypto.randomUUID());
+  const browser = new FakeFocusBrowser();
+  const display = new FakeDisplay();
+  const reminder = new FakeFocusReminder();
+  const siteBadge = new ToolbarBadge(browser, display);
+  let coord!: Coordinator;
+  const focusBadge = new FocusBadge(() => browser.now(), display, () => void coord.deadlineAlarm(browser.now()));
+  coord = new Coordinator(repo, browser, async () => true, async () => {}, reminder, undefined, siteBadge, focusBadge);
+  return { repo, browser, display, reminder, coord };
+}
+
+it('auto-opens once on foreground Focus and break completion, preserves site badge, claims chime once, and clears dot on acknowledge/view', async () => {
+  const { browser, display, reminder, coord } = setupCompletionHarness();
+  await coord.command({ kind: 'start', idle: 180, audio: true, exclusions: [] });
+  await coord.command({ kind: 'focusPreferences', badge: true, sound: true, autoOpen: true });
+
+  browser.next = { candidate: { site: 'youtube.com', tab: 1, window: 1, sound: false }, idle: 'active' };
+  await coord.event({ kind: 'refresh' });
+  await coord.command({ kind: 'focusStart', focusMinutes: 25, breakMinutes: 5, policy: 'timer', list: [] });
+
+  // Browse youtube.com up to deadline.
+  for (let m = 1; m <= 25; m++) {
+    browser.clock += MINUTE;
+    await coord.event({ kind: 'refresh' });
+  }
+  await new Promise(r => setTimeout(r, 0));
+
+  expect(reminder.attempts).toBe(1);
+  expect(reminder.popups).toBe(1);
+  expect(reminder.shown).toBe(true);
+  expect(reminder.title).toContain('Focus complete');
+  // Site-time badge is restored alongside the fallback dot.
+  expect(display.global).toBeNull();
+  expect(display.site?.text).toBe('25m');
+
+  const r1 = await coord.command({ kind: 'read' });
+  expect(r1.ok).toBe(true);
+  if (!r1.ok) return;
+  const comp = r1.report!.focus.completion!;
+  expect(comp).toMatchObject({ phase: 'focus', delayed: false, popupAttempted: true, chimePending: true });
+
+  // Duplicate refresh/alarm never re-opens popup.
+  browser.clock += 5000;
+  await coord.event({ kind: 'refresh' });
+  expect(reminder.attempts).toBe(1);
+
+  // First chime claim succeeds; duplicate claim returns false.
+  const chime1 = await coord.command({ kind: 'focusChime', id: comp.id });
+  const chime2 = await coord.command({ kind: 'focusChime', id: comp.id });
+  expect(chime1).toEqual({ ok: true, chime: true });
+  expect(chime2).toEqual({ ok: true, chime: false });
+
+  // Starting break clears Focus completion dot, then break completion auto-opens popup with 'Break complete'.
+  await coord.command({ kind: 'focusBreak' });
+  expect(reminder.shown).toBe(false);
+
+  for (let m = 1; m <= 5; m++) {
+    browser.clock += MINUTE;
+    await coord.event({ kind: 'refresh' });
+  }
+  expect(reminder.attempts).toBe(2);
+  expect(reminder.popups).toBe(2);
+  expect(reminder.shown).toBe(true);
+  expect(reminder.title).toContain('Break complete');
+
+  const rBreak = await coord.command({ kind: 'read' });
+  expect(rBreak.ok && rBreak.report?.focus.completion?.phase).toBe('break');
+  // Focus slip remains available after break completion.
+  expect(rBreak.ok && rBreak.report?.focus.slip?.elapsedMs).toBe(25 * MINUTE);
+
+  // Acknowledging completion clears dot & completion card while keeping slip; viewing Focus page also clears dot.
+  await coord.command({ kind: 'focusAcknowledge' });
+  expect(reminder.shown).toBe(false);
+  const rAck = await coord.command({ kind: 'read' });
+  expect(rAck.ok && rAck.report?.focus.completion).toBeNull();
+  expect(rAck.ok && rAck.report?.focus.slip).not.toBeNull();
+
+  // Another Focus completion cleared by opening Focus page (focusViewed).
+  await coord.command({ kind: 'focusStart', focusMinutes: 10, breakMinutes: 0, policy: 'timer', list: [] });
+  for (let m = 1; m <= 10; m++) {
+    browser.clock += MINUTE;
+    await coord.event({ kind: 'refresh' });
+  }
+  expect(reminder.shown).toBe(true);
+  await coord.command({ kind: 'focusViewed' });
+  expect(reminder.shown).toBe(false);
+});
+
+it('keeps fallback dot when popup fails or runs in background, respects autoOpen opt-out, and suppresses sleep/restart popups', async () => {
+  // 1. Background / failed openPopup preserves fallback dot without retries.
+  {
+    const { browser, reminder, coord } = setupCompletionHarness();
+    reminder.foreground = false;
+    await coord.command({ kind: 'start', idle: 180, audio: true, exclusions: [] });
+    await coord.command({ kind: 'focusStart', focusMinutes: 5, breakMinutes: 0, policy: 'timer', list: [] });
+    browser.clock += 5 * MINUTE;
+    await coord.event({ kind: 'refresh' });
+    expect(reminder.attempts).toBe(1);
+    expect(reminder.popups).toBe(0);
+    expect(reminder.shown).toBe(true);
+
+    // Subsequent refreshes never retry auto-open.
+    browser.clock += MINUTE;
+    await coord.event({ kind: 'refresh' });
+    expect(reminder.attempts).toBe(1);
+    const read = await coord.command({ kind: 'read' });
+    expect(read.ok && read.report?.focus.completion?.phase).toBe('focus');
+
+    // Also test openPopup throwing.
+    await coord.command({ kind: 'focusAcknowledge' });
+    reminder.foreground = true;
+    reminder.throwOnOpen = true;
+    await coord.command({ kind: 'focusStart', focusMinutes: 5, breakMinutes: 0, policy: 'timer', list: [] });
+    browser.clock += 5 * MINUTE;
+    await coord.event({ kind: 'refresh' });
+    expect(reminder.attempts).toBe(2);
+    expect(reminder.shown).toBe(true);
+  }
+
+  // 2. Opt-out (autoOpen: false) skips auto-open while preserving dot and manual card.
+  {
+    const { browser, reminder, coord } = setupCompletionHarness();
+    await coord.command({ kind: 'start', idle: 180, audio: true, exclusions: [] });
+    await coord.command({ kind: 'focusPreferences', badge: true, sound: true, autoOpen: false });
+    await coord.command({ kind: 'focusStart', focusMinutes: 5, breakMinutes: 0, policy: 'timer', list: [] });
+    browser.clock += 5 * MINUTE;
+    await coord.event({ kind: 'refresh' });
+    expect(reminder.attempts).toBe(0);
+    expect(reminder.shown).toBe(true);
+    const read = await coord.command({ kind: 'read' });
+    expect(read.ok && read.report?.focus.completion).toMatchObject({ phase: 'focus', chimePending: true });
+  }
+
+  // 3. Sleep (>30s late) and browser restart never auto-open retrospectively or play stale chimes.
+  for (const kind of ['sleep', 'restart'] as const) {
+    const { repo, browser, reminder, coord } = setupCompletionHarness();
+    await coord.command({ kind: 'start', idle: 180, audio: true, exclusions: [] });
+    await coord.command({ kind: 'focusPreferences', badge: true, sound: true, autoOpen: true });
+    await coord.command({ kind: 'focusStart', focusMinutes: 10, breakMinutes: 0, policy: 'timer', list: [] });
+    if (kind === 'sleep') {
+      browser.clock += 12 * MINUTE; // 2m past deadline
+      await coord.event({ kind: 'refresh' });
+      expect(reminder.attempts).toBe(0);
+    } else {
+      browser.clock += 10 * MINUTE; // exact deadline, but new nonce = browser restarted
+      browser.marker = crypto.randomUUID();
+      const restarted = new Coordinator(repo, browser, async () => true, async () => {}, reminder);
+      await restarted.event({ kind: 'refresh' });
+      expect(reminder.attempts).toBe(0);
+    }
+    expect(reminder.shown).toBe(true);
+    const read = await coord.command({ kind: 'read' });
+    expect(read.ok && read.report?.focus.completion).toMatchObject({ delayed: true, popupAttempted: true, chimePending: false });
+    expect(read.ok && read.report?.focus.slip?.delayed).toBe(true);
+  }
+});
+
+it('coexists cleanly with the daily receipt reminder indicator and paused tracking', async () => {
+  const { repo, browser, reminder, coord } = setupCompletionHarness();
+  await coord.command({ kind: 'start', idle: 180, audio: true, exclusions: [] });
+  const snap = await repo.read();
+  snap.state.zone = 'UTC';
+  const today = '2026-12-18';
+  const day = newDay(today, snap.state.version);
+  day.sites = { 'example.com': { ms: 60000, visits: 1 } };
+  day.buckets[40] = 60000;
+  await repo.commit(snap, { [today]: day }, []);
+
+  // Arm daily reminder for 22:00 UTC and trigger it.
+  await coord.command({ kind: 'reminder', enabled: true, minute: 22 * 60 });
+  const remAlarm = reminder.scheduled!;
+  browser.clock = remAlarm;
+  await coord.reminderAlarm(remAlarm);
+  expect(reminder.shown).toBe(true);
+  expect(reminder.title).toContain('Daily receipt ready');
+
+  // Complete a 5m Focus session while daily reminder is still pending.
+  await coord.command({ kind: 'focusStart', focusMinutes: 5, breakMinutes: 0, policy: 'timer', list: [] });
+  browser.clock += 5 * MINUTE;
+  await coord.event({ kind: 'refresh' });
+  expect(reminder.shown).toBe(true);
+  expect(reminder.title).toContain('Focus & daily receipt ready');
+
+  // Viewing daily receipt keeps the dot ON for Focus completion.
+  await coord.command({ kind: 'receiptViewed', date: today });
+  expect(reminder.shown).toBe(true);
+  expect(reminder.title).toContain('Focus complete');
+
+  // Acknowledging Focus completion then clears the dot completely.
+  await coord.command({ kind: 'focusAcknowledge' });
+  expect(reminder.shown).toBe(false);
+
+  // Reverse: pausing tracking clears daily reminder but preserves Focus completion while paused.
+  await coord.command({ kind: 'focusStart', focusMinutes: 5, breakMinutes: 0, policy: 'timer', list: [] });
+  await coord.command({ kind: 'pause' });
+  browser.clock += 5 * MINUTE;
+  await coord.deadlineAlarm(browser.clock);
+  expect(reminder.shown).toBe(true);
+  expect(reminder.attempts).toBe(3);
+  await coord.command({ kind: 'delete', date: today });
+  expect(reminder.shown).toBe(false);
 });

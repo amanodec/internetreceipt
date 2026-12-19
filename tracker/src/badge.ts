@@ -36,8 +36,12 @@ export class ToolbarBadge {
   private last:BadgeView|null|undefined;
   private frame:BadgeFrame|null=null;
   private boundary:{date:string;zone:string;next:number}|undefined;
-  constructor(private browser:Pick<BrowserPort,'now'|'permit'|'sample'>,private display:BadgeDisplay,private refresh:()=>void=()=>{}){}
+  constructor(private browser:Pick<BrowserPort,'now'|'permit'|'sample'>,private display:BadgeDisplay,private refresh:()=>void=()=>{},private shouldHold:()=>boolean=()=>false){}
   get tab(){return this.frame?.cursor.candidate.tab;}
+  hold(){
+    ++this.epoch;
+    clearTimeout(this.timer);this.timer=undefined;
+  }
   clear(){return this.update(null);}
   update(frame:BadgeFrame|null){
     const epoch=++this.epoch;
@@ -58,7 +62,7 @@ export class ToolbarBadge {
   }
   private paint(view:BadgeView|null,epoch:number){
     this.tail=this.tail.then(async()=>{
-      if(view&&epoch!==this.epoch)return;
+      if(epoch!==this.epoch)return;
       if(this.last!==undefined&&(view===null?this.last===null:this.last?.tab===view.tab&&this.last.text===view.text))return;
       try{await this.display.paint(view);this.last=view;}
       catch{this.last=undefined;}
@@ -82,7 +86,10 @@ export class ToolbarBadge {
       const sample=await this.browser.sample(frame.idle),end=this.browser.now();
       const ms=badgeEstimate(frame,sample,at,end);
       if(epoch!==this.epoch)return;
-      if(ms===null){void this.clear();if(sample.idle!=='locked')this.refresh();return;}
+      if(ms===null){
+        if(sample.idle!=='locked'&&sample.reason==='no-focus'&&this.shouldHold()){this.hold();this.refresh();return;}
+        void this.clear();if(sample.idle!=='locked')this.refresh();return;
+      }
       await this.paint({tab:frame.cursor.candidate.tab,text:badgeText(ms)},epoch);
       if(epoch===this.epoch)this.schedule(frame,ms,at,midnight,epoch);
     }catch{if(epoch===this.epoch){void this.clear();this.refresh();}}
@@ -110,7 +117,7 @@ export class FocusBadge {
   }
   private paint(view:GlobalBadgeView|null,epoch:number){
     this.tail=this.tail.then(async()=>{
-      if(view&&epoch!==this.epoch)return;
+      if(epoch!==this.epoch)return;
       if(this.last!==undefined&&(view===null?this.last===null:this.last?.text===view.text&&this.last.title===view.title&&this.last.breakPhase===view.breakPhase))return;
       try{await this.display.paintGlobal?.(view);this.last=view;}
       catch{this.last=undefined;}
@@ -140,6 +147,7 @@ export class ChromeBadge implements BadgeDisplay {
   private tab:number|null|undefined;
   private globalActive:boolean|undefined;
   private queue:Promise<void>=Promise.resolve();
+  constructor(private defaultTitle:()=>string = ()=>'InternetReceipt'){}
   private enqueue(action:()=>Promise<void>){
     const next=this.queue.then(action,action);
     this.queue=next.catch(()=>{});
@@ -153,8 +161,8 @@ export class ChromeBadge implements BadgeDisplay {
     if(this.tab!==null&&this.tab!==undefined){
       const tabId=this.tab;
       try{
-        await chrome.action.setBadgeText({tabId,text:''});
-        await chrome.action.setTitle({tabId,title:'InternetReceipt'});
+        await chrome.action.setBadgeText({tabId,text:undefined});
+        await chrome.action.setTitle({tabId,title:this.defaultTitle()});
       }catch(error){
         if(await chrome.tabs.get(tabId).then(()=>true,()=>false))throw error;
       }
@@ -168,7 +176,7 @@ export class ChromeBadge implements BadgeDisplay {
     }
     if(this.globalActive){
       await chrome.action.setBadgeText({text:''});
-      await chrome.action.setTitle({title:'InternetReceipt'});
+      await chrome.action.setTitle({title:this.defaultTitle()});
       await chrome.storage.session.remove('focusBadge');
       this.globalActive=false;
     }
@@ -183,8 +191,8 @@ export class ChromeBadge implements BadgeDisplay {
       if(this.tab!==null&&this.tab!==undefined&&this.tab!==view?.tab){
         const tabId=this.tab;
         try{
-          await chrome.action.setBadgeText({tabId,text:''});
-          await chrome.action.setTitle({tabId,title:'InternetReceipt'});
+          await chrome.action.setBadgeText({tabId,text:undefined});
+          await chrome.action.setTitle({tabId,title:this.defaultTitle()});
         }catch(error){
           // A closed tab automatically loses tab-specific action state. Keep the
           // recovery binding if a live tab could not be cleared.
@@ -196,8 +204,8 @@ export class ChromeBadge implements BadgeDisplay {
       const tabId=view.tab;
       if(this.tab!==tabId){
         await chrome.storage.session.set({badgeTab:tabId});this.tab=tabId;
-        await chrome.action.setBadgeBackgroundColor({tabId,color:'#DDF568'});
-        await chrome.action.setBadgeTextColor({tabId,color:'#171717'});
+        await chrome.action.setBadgeBackgroundColor({color:'#DDF568'});
+        await chrome.action.setBadgeTextColor({color:'#171717'});
       }
       await chrome.action.setBadgeText({tabId,text:view.text});
       await chrome.action.setTitle({tabId,title:`InternetReceipt · ${view.text} estimated time on this website today`});

@@ -1,5 +1,5 @@
 import { modes, validMinutes, type Config, type Directory, type Slip } from './policy';
-import { focusPolicies, validBreakMinutes, validFocusMinutes, type FocusPolicy, type FocusSession, type FocusSlip } from './focus';
+import { focusPolicies, validBreakMinutes, validFocusMinutes, type FocusCompletion, type FocusPolicy, type FocusSession, type FocusSlip } from './focus';
 import { exclusionKey } from './site';
 import { characters, type CharacterId } from './characters';
 import { validDay } from "./repository";
@@ -29,15 +29,16 @@ export type Command =
   | {kind:'preferences'; theme:Theme; voice:Voice; siteHumor:boolean}
   | {kind:'export'; date:string; generation:number; week?:true; includeCharacter?:true}
   | {kind:'focusStart'; focusMinutes:number|null; breakMinutes:number; policy:FocusPolicy; list:string[]}
-  | {kind:'focusPause'|'focusResume'|'focusFinish'|'focusCancel'|'focusBreak'|'focusDismiss'|'focusList'}
-  | {kind:'focusPreferences'; badge:boolean; sound:boolean}
+  | {kind:'focusPause'|'focusResume'|'focusFinish'|'focusCancel'|'focusBreak'|'focusDismiss'|'focusAcknowledge'|'focusViewed'|'focusList'}
+  | {kind:'focusChime'; id:string}
+  | {kind:'focusPreferences'; badge:boolean; sound:boolean; autoOpen?:boolean}
   | {kind:'valuationRead'}
   | {kind:'valuationSet'; config:ValuationConfig|null};
 export const activities=['active','audio','idle','no-focus','no-site','excluded','locked','checking'] as const;
 export type Activity=typeof activities[number];
 export const REPORT_PROTOCOL=6;
 export type FocusSessionView = Omit<FocusSession,'list'> & {listCount:number};
-export type FocusReport = {badge:boolean; sound:boolean; session:FocusSessionView|null; slip:FocusSlip|null};
+export type FocusReport = {badge:boolean; sound:boolean; autoOpen:boolean; session:FocusSessionView|null; slip:FocusSlip|null; completion:FocusCompletion|null};
 export type Report = {
   workerProtocol:typeof REPORT_PROTOCOL;
   status:State['status']; zone:string; idle:number; audio:boolean; exclusions:string[];
@@ -52,7 +53,7 @@ export type Numbers = {
   date:string; end?:string; cutoff:number; partial:boolean; total:number; opens:number; closes:number;
   siteCount:number; visits:number; longest:number; character?:CharacterId;
 };
-export type Response = {ok:true; directory?:Directory; slip?:Slip; report?:Report; numbers?:Numbers; focusList?:string[]; valuation?:ValuationConfig|null; updatePending?:true} | {ok:false;error:'interrupted'|'worker-unavailable'|'stop-failed'|'invalid'|'clock'|'stale'|'reminder-permission'|'reminder-failed'};
+export type Response = {ok:true; directory?:Directory; slip?:Slip; report?:Report; numbers?:Numbers; focusList?:string[]; chime?:boolean; valuation?:ValuationConfig|null; updatePending?:true} | {ok:false;error:'interrupted'|'worker-unavailable'|'stop-failed'|'invalid'|'clock'|'stale'|'reminder-permission'|'reminder-failed'};
 const dateOk=(d:unknown)=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
 const mondayOk=(d:unknown)=>dateOk(d)&&new Date(String(d)+'T00:00:00Z').getUTCDay()===1;
 const retentionOk=(v:unknown)=>[7,30,90,365].includes(v as number);
@@ -87,8 +88,9 @@ export function validCommand(v:unknown):v is Command {
     case 'focusStart':return exact('focusMinutes','breakMinutes','policy','list')&&validFocusMinutes(c.focusMinutes)&&validBreakMinutes(c.breakMinutes)&&
       focusPolicies.some(p=>p===c.policy)&&Array.isArray(c.list)&&c.list.length<=500&&c.list.every(k=>typeof k==='string'&&k.length<=253)&&
       (c.policy==='timer'||c.list.length>0);
-    case 'focusPause':case 'focusResume':case 'focusFinish':case 'focusCancel':case 'focusBreak':case 'focusDismiss':case 'focusList':case 'valuationRead':return exact();
-    case 'focusPreferences':return exact('badge','sound')&&typeof c.badge==='boolean'&&typeof c.sound==='boolean';
+    case 'focusPause':case 'focusResume':case 'focusFinish':case 'focusCancel':case 'focusBreak':case 'focusDismiss':case 'focusAcknowledge':case 'focusViewed':case 'focusList':case 'valuationRead':return exact();
+    case 'focusChime':return exact('id')&&typeof c.id==='string'&&/^[a-f0-9-]{36}$/.test(c.id);
+    case 'focusPreferences':return (exact('badge','sound')||exact('badge','sound','autoOpen')&&typeof c.autoOpen==='boolean')&&typeof c.badge==='boolean'&&typeof c.sound==='boolean';
     case 'valuationSet':{
       if(!exact('config'))return false;
       if(c.config===null)return true;
@@ -127,6 +129,7 @@ export function validResponse(value:unknown):value is Response {
   if(r.focusList!==undefined){
     if(!Array.isArray(r.focusList)||r.focusList.length>500||!r.focusList.every(k=>typeof k==='string'&&exclusionKey(k)===k))return false;
   }
+  if(r.chime!==undefined&&typeof r.chime!=='boolean')return false;
   if(r.valuation!==undefined&&r.valuation!==null){
     const v=r.valuation as Record<string,unknown>;
     if(!v||typeof v!=='object'||!Object.hasOwn(CURRENCIES,String(v.currency))||typeof v.minorRate!=='string'||!/^[1-9]\d{0,10}$/.test(v.minorRate))return false;
@@ -142,7 +145,7 @@ export function validResponse(value:unknown):value is Response {
       ![p.gentle,p.alerts,p.badge,p.guardProblem].every(v=>typeof v==='boolean')||
       !(p.reachedSite===null||typeof p.reachedSite==='string'&&exclusionKey(p.reachedSite)===p.reachedSite)||
       typeof p.reminderEnabled!=='boolean'||!validReminderMinute(p.reminderMinute)||typeof p.reminderAvailable!=='boolean'||!(p.reminderPending===null||dateOk(p.reminderPending))||
-      !p.focus||typeof p.focus!=='object'||typeof p.focus.badge!=='boolean'||typeof p.focus.sound!=='boolean'||typeof p.valuationEnabled!=='boolean'||
+      !p.focus||typeof p.focus!=='object'||typeof p.focus.badge!=='boolean'||typeof p.focus.sound!=='boolean'||typeof p.focus.autoOpen!=='boolean'||typeof p.valuationEnabled!=='boolean'||
       !nonnegative(p.generation)||!nonnegative(p.revision)||
       (p.status==='on'?!activities.includes(p.activity as Activity):p.activity!==null)||
       (p.day!==null&&(!p.day||!validDay(p.day,p.day.date))))return false;
@@ -165,7 +168,8 @@ export function previousReminderResponse(value:unknown):Report|null{
   const prior=report as Record<string,unknown>;
   if(Object.hasOwn(prior,'workerProtocol')&&prior.workerProtocol!==2&&prior.workerProtocol!==3&&prior.workerProtocol!==4&&prior.workerProtocol!==5)return null;
   const recovery=prior.workerProtocol===3||prior.workerProtocol===4||prior.workerProtocol===5?prior.recovery:null;
-  const focus=prior.focus&&typeof prior.focus==='object'?prior.focus:{badge:true,sound:false,session:null,slip:null};
+  const rawFocus=prior.focus&&typeof prior.focus==='object'?prior.focus as Record<string,unknown>:{badge:true,sound:false,autoOpen:true,session:null,slip:null,completion:null};
+  const focus={autoOpen:true,completion:null,...rawFocus};
   const adapted={...response,report:{reminderPending:null,focusDates:[],valuationEnabled:false,...prior,recovery,focus,workerProtocol:REPORT_PROTOCOL}};
   return validResponse(adapted)&&adapted.ok?adapted.report??null:null;
 }

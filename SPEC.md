@@ -11,7 +11,7 @@ Curiosity brings someone to the first receipt. A useful answer and the choice to
 | Expansion scope | Relationship to the receipt |
 | --- | --- |
 | [Priority 1 · Core expansion](PRIORITY-1.md) | Time Budgets and Intentional Visits add private site annotations. Guess Your Receipt was removed in 0.5.6. Internet Inflation’s scenario calculation remains tested; its interface was removed in 0.5.1 at the owner’s request. |
-| [Priority 2 · Extended experience](PRIORITY-2.md) | Focus Sessions reuse site interventions and end in a small private slip. Internet Fingerprint turns a week into local artwork. Time Valuation optionally interprets the receipt at a user-chosen rate. |
+| [Priority 2 · Extended experience](PRIORITY-2.md) | Focus Sessions reuse site interventions and end in a small private slip. Time Valuation optionally interprets the receipt at a user-chosen rate. Internet Fingerprint was removed at the owner’s request. |
 
 Priority 1 is implemented for private validation in 0.5.8, with the owner-requested removal of guessing and the Inflation surface. Priority 2 remains a proposal. The owner also authorized a current-site cumulative toolbar duration enabled by default after tracking consent, with an off switch, based on the same browsing estimate. The rest of this document defines the baseline. See the [roadmap](ROADMAP.md#expansion-delivery) for open gates and the [verification log](tracker/VERIFICATION.md) for evidence.
 
@@ -23,7 +23,7 @@ Priority 1 is implemented for private validation in 0.5.8, with the owner-reques
 | Recorded site time | The subset assigned to one grouped key. All keys sum to browsing time. Site budgets and intention timers consume this quantity only. |
 | Allowance | A user choice measured in minutes. Report grants and actual use separately. Never enter an allowance in the time total. |
 | Elapsed session time | Running wall time chosen for Focus, independent of tab, device activity and recording. Recorded session browsing is the intersection with accepted intervals. |
-| Interpretations | Projections are conditional arithmetic, artwork is a coarse encoding and money is hypothetical. None changes time, coverage, visits, comparisons or earned personalities. |
+| Interpretations | Projections are conditional arithmetic and money is hypothetical. Neither changes time, coverage, visits, comparisons or earned personalities. |
 
 ## Product boundaries
 

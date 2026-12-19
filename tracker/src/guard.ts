@@ -1,5 +1,6 @@
 import type { Binding, Features } from './policy';
 import type { Sample } from './browser';
+import { canonicalSite } from './site';
 export const WAKE='site-check';
 export const route='options.html#intervention';
 export interface GuardPort{
@@ -9,6 +10,7 @@ export interface GuardPort{
   show(b:Binding,id:number,idle:number,current:()=>boolean):Promise<void>;
   active(id:number,window:number,idle:number,document?:string):Promise<boolean>;
   resume(b:Binding,id:number,idle:number,current:()=>boolean):Promise<void>;
+  dismiss?(b:Binding,id:number,current:()=>boolean):Promise<void>;
   changed():void;
 }
 
@@ -67,6 +69,15 @@ export class ChromeGuard implements GuardPort {
     const helper=await chrome.tabs.get(id);
     if(helper.windowId===b.window&&!helper.active&&!helper.incognito&&helper.url===chrome.runtime.getURL(route)&&!helper.pendingUrl){
       await chrome.tabs.remove(id);
+    }
+  }
+  async dismiss(b:Binding,id:number,current:()=>boolean){
+    if(b.action!=='Focus'||b.source===id||!current())return;
+    const source=await chrome.tabs.get(b.source).catch(()=>null);
+    if(!source||!current())return;
+    const address=source.pendingUrl||source.url;
+    if(source.id===b.source&&source.windowId===b.window&&!source.active&&!source.incognito&&address&&canonicalSite(address)===b.key){
+      await chrome.tabs.remove(b.source).catch(()=>{});
     }
   }
 }

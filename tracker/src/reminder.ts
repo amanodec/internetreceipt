@@ -22,7 +22,7 @@ export interface ReminderPort {
   allowed():Promise<boolean>;
   schedule(when:number|null,preserveDue?:number):Promise<void>;
   gentle?(show:boolean):Promise<void>;
-  indicator(show:boolean):Promise<void>;
+  indicator(show:boolean,title?:string):Promise<void>;
   openPopup(idle:number,current:()=>boolean):Promise<void>;
   clearLegacy?():Promise<void>;
   revoke():Promise<void>;
@@ -30,7 +30,9 @@ export interface ReminderPort {
 
 export class ChromeReminder implements ReminderPort {
   private shown:boolean|undefined;
+  private shownTitle:string|undefined;
   constructor(private sample:(idle:number)=>Promise<Sample>){}
+  title(){return this.shown?(this.shownTitle??'InternetReceipt · Daily receipt ready'):'InternetReceipt';}
   async allowed(){
     try{
       return await chrome.permissions.contains({permissions:['notifications']})&&
@@ -46,12 +48,14 @@ export class ChromeReminder implements ReminderPort {
     if(show)await chrome.notifications.create(GENTLE,{type:'basic',title:'InternetReceipt',message:'A time budget has been reached.',iconUrl:chrome.runtime.getURL('assets/icon-128.png'),silent:true});
     else if(chrome.notifications?.clear)await chrome.notifications.clear(GENTLE);
   }
-  async indicator(show:boolean){
-    if(this.shown===show)return;
+  async indicator(show:boolean,title?:string){
+    const nextTitle=show?(title??'InternetReceipt · Daily receipt ready'):'InternetReceipt';
+    if(this.shown===show&&this.shownTitle===nextTitle)return;
     const path=Object.fromEntries([16,32,48,128].map(size=>[size,`assets/icon-${show?'reminder-':''}${size}.png`]));
     await chrome.action.setIcon({path});
-    await chrome.action.setTitle({title:show?'InternetReceipt · Daily receipt ready':'InternetReceipt'});
+    await chrome.action.setTitle({title:nextTitle});
     this.shown=show;
+    this.shownTitle=nextTitle;
   }
   async openPopup(idle:number,current:()=>boolean){
     if(typeof chrome.action.openPopup!=='function'||!current())return;

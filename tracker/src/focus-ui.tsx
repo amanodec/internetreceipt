@@ -38,6 +38,7 @@ export function FocusPage({
   loadList,
   refresh,
   onOpenDaily,
+  chimeNote: externalChimeNote = '',
 }: {
   report: Report;
   busy: boolean;
@@ -45,9 +46,10 @@ export function FocusPage({
   loadList: () => Promise<string[] | null>;
   refresh: () => Promise<void>;
   onOpenDaily: (date: string) => void;
+  chimeNote?: string;
 }) {
   const { focus, status, exclusions } = report;
-  const { session, slip } = focus;
+  const { session, slip, completion } = focus;
   const pausedTracking = status === 'paused';
 
   const [preset, setPreset] = useState<Preset>('25/5');
@@ -63,8 +65,6 @@ export function FocusPage({
   const [chimeNote, setChimeNote] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const deadlineFired = useRef<string | null>(null);
-  const lastChimedSlip = useRef<string | null>(null);
-  const prevPhaseRef = useRef<{ id: string; phase: 'focus' | 'break' } | null>(null);
 
   useEffect(() => {
     if (pausedTracking && policy !== 'timer') setPolicy('timer');
@@ -89,26 +89,6 @@ export function FocusPage({
     }, 1000);
     return () => clearInterval(id);
   }, [session, refresh]);
-
-  // Play optional local chime only on a live, non-delayed, non-early natural completion while open.
-  useEffect(() => {
-    const prev = prevPhaseRef.current;
-    if (session) {
-      prevPhaseRef.current = { id: session.id, phase: session.phase };
-      return;
-    }
-    if (slip && focus.sound && !slip.early && !slip.delayed && report.activity !== 'locked' && lastChimedSlip.current !== slip.id && prev?.phase === 'focus') {
-      lastChimedSlip.current = slip.id;
-      void playChime().then(res => {
-        if (res === 'unavailable') setChimeNote('Audio playback was blocked here; your completion slip is shown below.');
-      });
-    } else if (prev?.phase === 'break' && !session && focus.sound && report.activity !== 'locked') {
-      void playChime().then(res => {
-        if (res === 'unavailable') setChimeNote('Break finished. Audio playback was blocked here.');
-      });
-    }
-    prevPhaseRef.current = null;
-  }, [session, slip, focus.sound, report.activity]);
 
   const parsedFocus = preset === '25/5' ? 25 : preset === '50/10' ? 50 : preset === 'open' ? null : Number(customFocus);
   const parsedBreak = preset === '25/5' ? 5 : preset === '50/10' ? 10 : Number(customBreak);
@@ -217,10 +197,17 @@ export function FocusPage({
         <p className="quiet">Set aside quiet browsing time alongside your receipt.</p>
       </div>
 
-      {chimeNote && <p className="small quiet" role="status">{chimeNote}</p>}
+      {(chimeNote || externalChimeNote) && <p className="small quiet" role="status">{chimeNote || externalChimeNote}</p>}
 
       <div className="focus-layout">
         <div className="focus-main">
+          {!session && completion?.phase === 'break' && (
+            <div className="focus-card focus-break-done stack tight" role="status">
+              <span className="sample-stamp">Break complete</span>
+              <strong>Ready when you are.</strong>
+              <p className="quiet small">{completion.delayed ? 'Your break finished while away. Start another Focus session below whenever you are ready.' : 'Your break finished. Start another Focus session below whenever you are ready.'}</p>
+            </div>
+          )}
           {session ? renderSession(session) : (
             <section className="focus-card stack">
               <div className="focus-head">
@@ -393,18 +380,23 @@ export function FocusPreferences({
     <section className="settings-group stack">
       <h3>Focus timer preferences</h3>
       <label className="check">
-        <input type="checkbox" checked={report.focus.badge} disabled={busy} onChange={e => void act({ kind: 'focusPreferences', badge: e.target.checked, sound: report.focus.sound })} />
+        <input type="checkbox" checked={report.focus.badge} disabled={busy} onChange={e => void act({ kind: 'focusPreferences', badge: e.target.checked, sound: report.focus.sound, autoOpen: report.focus.autoOpen })} />
         Show Focus phase and time on the toolbar icon
       </label>
       <p className="quiet small">While a Focus session is active, its phase and remaining minutes replace the current-site badge.</p>
       <label className="check">
-        <input type="checkbox" checked={report.focus.sound} disabled={busy} onChange={e => void act({ kind: 'focusPreferences', badge: report.focus.badge, sound: e.target.checked })} />
+        <input type="checkbox" checked={report.focus.autoOpen} disabled={busy} onChange={e => void act({ kind: 'focusPreferences', badge: report.focus.badge, sound: report.focus.sound, autoOpen: e.target.checked })} />
+        Show completion popup when Focus or break ends
+      </label>
+      <p className="quiet small">On by default. Opens the toolbar popup once during active browsing, with a toolbar dot if missed or turned off.</p>
+      <label className="check">
+        <input type="checkbox" checked={report.focus.sound} disabled={busy} onChange={e => void act({ kind: 'focusPreferences', badge: report.focus.badge, sound: e.target.checked, autoOpen: report.focus.autoOpen })} />
         Play a short completion chime
       </label>
       <div className="actions">
         <button type="button" className="button secondary" onClick={() => void playChime().then(r => setChimeNote?.(r === 'played' ? 'Chime preview played.' : 'Audio playback is blocked in this tab.'))}>Preview chime</button>
       </div>
-      <p className="quiet small">Off by default. Plays locally only while this Focus tab remains open; closing it prevents sound. Visual completion always appears.</p>
+      <p className="quiet small">Off by default. Plays locally when an InternetReceipt tab is open or the completion popup opens. Visual completion and the fallback dot always appear.</p>
     </section>
   );
 }

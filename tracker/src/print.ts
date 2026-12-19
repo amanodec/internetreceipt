@@ -98,53 +98,6 @@ export async function renderPrint(model:PublicPrint,style:PrintStyle,ratio:Ratio
     center(character.title,titleY,58,600);
     center(character.caption,titleY+58,32);
     ruleAt(bottom-2);
-  }else if(model.mode==='fingerprint'){
-    const {densityBin,curveBin,whorlBin,branchBin}=model.vector;
-    wordmark(top+57);ruleAt(top+85);
-    const artTop=top+130,artBottom=bottom-135;
-    const cy=(artTop+artBottom)/2;
-    const rx=ratio==='square'?275:315,ry=Math.min(435,(artBottom-artTop)/2-24);
-    const ridges=[18,22,26,30][densityBin]!;
-    const curveAmp=[0.03,0.065,0.10,0.135][curveBin]!;
-    const whorlOffsets=[[-16,-24],[0,0],[16,24]] as const;
-    const [wx,wy]=whorlOffsets[whorlBin]!;
-    const channelCount=branchBin+2; // 2, 3, or 4 flowing channels
-    const channelBase=[0.5,2.6,4.4,5.4];
-    ctx.lineCap='round';
-    ctx.lineWidth=style==='midnight'?2.6:style==='terminal'?2.8:3.1;
-    const steps=240;
-    const angleDiff=(a:number,b:number)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)));
-    for(let i=1;i<=ridges;i++){
-      const t=0.12+0.88*(i/ridges);
-      const cx=w/2+(1-t)*wx,cyi=cy+(1-t)*wy;
-      ctx.strokeStyle=style==='terminal'&&t<0.45?'#82BD93':ink;
-      let drawing=false;
-      ctx.beginPath();
-      for(let s=0;s<=steps;s++){
-        const theta=(s/steps)*Math.PI*2;
-        const warp=Math.sin(2*theta+whorlBin*0.7)+0.45*Math.cos(3*theta-curveBin*0.4);
-        const rScale=t*(1+curveAmp*warp);
-        const px=cx+rx*rScale*Math.cos(theta);
-        const py=cyi+ry*rScale*Math.sin(theta);
-        let masked=false;
-        for(let c=0;c<channelCount;c++){
-          const centerAngle=channelBase[c]!+0.42*t+(i%2===0?0.06:-0.04);
-          const halfGap=(0.065+0.035*(1-t))*(c===0||i%3!==0?1:0.35);
-          if(angleDiff(theta,centerAngle)<halfGap){masked=true;break;}
-        }
-        if(masked){
-          if(drawing){ctx.stroke();ctx.beginPath();drawing=false;}
-        }else{
-          if(!drawing){ctx.moveTo(px,py);drawing=true;}
-          else ctx.lineTo(px,py);
-        }
-      }
-      if(drawing)ctx.stroke();
-    }
-    equivalent.push('An abstract oval print of curved ink ridges representing coarse weekly browsing patterns without websites, dates, or figures.');
-    text('Internet Fingerprint',w/2,bottom-66,50,600,'center',ink,'Geist');
-    ruleAt(bottom-40);
-    center('Your internet, itemized.',bottom-2,30,500);
   }else if(model.mode==='valuation'){
     wordmark(top+57);ruleAt(top+85);
     const pill=style==='terminal'?'[ HYPOTHETICAL VALUE ]':'HYPOTHETICAL VALUE';

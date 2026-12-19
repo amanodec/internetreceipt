@@ -89,12 +89,45 @@ it('recovers and clears the previous tab binding when a worker is recreated',asy
     action:{setBadgeText,setTitle,setBadgeBackgroundColor:async()=>{},setBadgeTextColor:async()=>{}}
   });
   await new ChromeBadge().paint({tab:2,text:'12s'});
-  expect(setBadgeText.mock.calls).toEqual([[{tabId:1,text:''}],[{tabId:2,text:'12s'}]]);
+  expect(setBadgeText.mock.calls).toEqual([[{tabId:1,text:undefined}],[{tabId:2,text:'12s'}]]);
   expect(stored).toBe(2);
   await new ChromeBadge().paint(null);
-  expect(setBadgeText).toHaveBeenLastCalledWith({tabId:2,text:''});
+  expect(setBadgeText).toHaveBeenLastCalledWith({tabId:2,text:undefined});
   expect(setTitle).toHaveBeenLastCalledWith({tabId:2,title:'InternetReceipt'});
   expect(stored).toBeUndefined();
+});
+
+it('removes per-tab badge overrides when switching to global Focus/Break badge so old tab does not shadow it',async()=>{
+  const perTab=new Map<number,string|undefined>();
+  let globalText='';
+  let globalBg='';
+  vi.stubGlobal('chrome',{
+    storage:{session:{get:async()=>({}),set:async()=>{},remove:async()=>{}}},
+    tabs:{get:async()=>({})},
+    action:{
+      setBadgeText:async({tabId,text}:{tabId?:number;text?:string})=>{
+        if(tabId!==undefined){
+          if(text===undefined)perTab.delete(tabId);
+          else perTab.set(tabId,text);
+        }else globalText=text??'';
+      },
+      setTitle:async()=>{},
+      setBadgeBackgroundColor:async({tabId,color}:{tabId?:number;color:string})=>{
+        if(tabId===undefined)globalBg=color;
+      },
+      setBadgeTextColor:async()=>{},
+    },
+  });
+  const badge=new ChromeBadge();
+  await badge.paint({tab:1,text:'5m'});
+  expect(perTab.get(1)).toBe('5m');
+  await badge.paint(null);
+  expect(perTab.has(1)).toBe(false);
+  await badge.paintGlobal({text:'25m',title:'InternetReceipt · Focus: 25m remaining',breakPhase:false});
+  expect(perTab.has(1)?perTab.get(1):globalText).toBe('25m');
+  await badge.paintGlobal({text:'B5m',title:'InternetReceipt · Break: 5m remaining',breakPhase:true});
+  expect(perTab.has(1)?perTab.get(1):globalText).toBe('B5m');
+  expect(globalBg).toBe('#E97860');
 });
 
 it('requests a fresh foreground reconciliation when a display tick loses popup focus',async()=>{
@@ -107,4 +140,24 @@ it('requests a fresh foreground reconciliation when a display tick loses popup f
   expect(paint).toHaveBeenLastCalledWith(null);
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('holds steady without clearing during popup no-focus and skips superseded clear paints',async()=>{
+  vi.useFakeTimers();vi.setSystemTime(start);
+  const paint=vi.fn(async()=>{}),refresh=vi.fn();
+  let hold=true;
+  const badge=new ToolbarBadge({now:()=>Date.now(),permit:async()=>true,
+    sample:async()=>({candidate:null,idle:'active',reason:'no-focus'})},{paint},refresh,()=>hold);
+  await badge.update(frame);
+  expect(paint).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(paint).toHaveBeenCalledTimes(1);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+  void badge.clear();
+  await badge.update({...frame,used:3000});
+  expect(paint).not.toHaveBeenCalledWith(null);
+  expect(paint).toHaveBeenLastCalledWith({tab:1,text:'3s'});
+  hold=false;
+  await badge.clear();
 });

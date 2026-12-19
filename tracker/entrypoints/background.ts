@@ -10,8 +10,9 @@ import { ChromeReminder, REMINDER_ALARM } from '../src/reminder';
 
 export default defineBackground(() => {
   const port=new Chromium();
-  const display=new ChromeBadge();
-  const coordinator:Coordinator=new Coordinator(new Repository(),port,life=>port.regularTab(life.window,life.tab,life.incognito,life.event==='open'),page=>port.open(page),new ChromeReminder(idle=>port.sample(idle)),new ChromeGuard(idle=>port.sample(idle)),new ToolbarBadge(port,display,()=>coordinator.recoverBadge()),new FocusBadge(()=>port.now(),display,()=>void coordinator.deadlineAlarm(port.now())));
+  const reminder=new ChromeReminder(idle=>port.sample(idle));
+  const display=new ChromeBadge(()=>reminder.title());
+  const coordinator:Coordinator=new Coordinator(new Repository(),port,life=>port.regularTab(life.window,life.tab,life.incognito,life.event==='open'),page=>port.open(page),reminder,new ChromeGuard(idle=>port.sample(idle)),new ToolbarBadge(port,display,()=>coordinator.recoverBadge(),()=>coordinator.holdNoFocus()),new FocusBadge(()=>port.now(),display,()=>void coordinator.deadlineAlarm(port.now())));
   const refresh=():void=>{void coordinator.event({kind:'refresh'});};
   chrome.runtime.onInstalled.addListener(details=>{
     refresh();
@@ -52,7 +53,9 @@ export default defineBackground(() => {
     const sender=connection.sender;
     if(connection.name==='popup-lifecycle'&&sender?.id===chrome.runtime.id&&sender.url===chrome.runtime.getURL('popup.html')&&
       sender.origin===chrome.runtime.getURL('').replace(/\/$/,'')&&(sender.frameId===0||sender.frameId===undefined)){
-      connection.onDisconnect.addListener(()=>coordinator.recoverBadge());
+      coordinator.popupOpened();
+      let closed=false;
+      connection.onDisconnect.addListener(()=>{if(closed)return;closed=true;coordinator.popupClosed(true);});
     }
   });
   chrome.runtime.onMessage.addListener((message,sender,respond)=>{
@@ -63,7 +66,7 @@ export default defineBackground(() => {
     if(!allowed||!validCommand(message))return false;
     if(slip!==(message.kind==='slip'||message.kind==='answer'))return false;
     const popup=sender.url===chrome.runtime.getURL('popup.html');
-    if(popup&&!['read','open','pause','resume','popupClosed'].includes(message.kind)||message.kind==='popupClosed'&&!popup)return false;
+    if(popup&&!['read','open','pause','resume','popupClosed','focusBreak','focusAcknowledge','focusChime'].includes(message.kind)||message.kind==='popupClosed'&&!popup)return false;
     const source=sender.tab?.id!==undefined&&sender.documentId?{tab:sender.tab.id,window:sender.tab.windowId,document:sender.documentId}:undefined;
     void coordinator.command(message,source).then(respond,()=>respond({ok:false,error:'interrupted'}));
     return true;

@@ -370,6 +370,42 @@ it('recovers a badge after popup dismissal without an activation event and stops
   await badge.clear();
 });
 
+it('keeps the toolbar badge steady without flicker when the toolbar popup opens and closes',async()=>{
+  const {repo,browser}=setup();
+  const {ToolbarBadge}=await import('../src/badge');
+  const paints:(string|null)[]=[];
+  const badge=new ToolbarBadge(browser,{paint:async view=>{paints.push(view?.text??null);}});
+  const c=new Coordinator(repo,browser,undefined,undefined,undefined,undefined,badge);
+  const waitFor=async(predicate:()=>boolean)=>{
+    for(let i=0;i<80;i++){if(predicate())return;await new Promise(resolve=>setTimeout(resolve,20));}
+    throw Error('Badge did not settle');
+  };
+  await c.command({kind:'start',idle:180,audio:true,exclusions:[]});
+  browser.clock+=60000;await c.command({kind:'read'});
+  await waitFor(()=>paints.at(-1)==='1m');
+  const beforePopup=paints.length;
+
+  // Clicking the toolbar icon blurs the browser window slightly before popup-lifecycle connects.
+  browser.clock+=1000;browser.next={candidate:null,idle:'active',reason:'no-focus'};
+  await c.event({kind:'focus'},undefined,true);
+  c.popupOpened();
+  browser.clock+=2000;
+  await c.command({kind:'read'});
+  await new Promise(resolve=>setTimeout(resolve,260));
+  expect(paints.slice(beforePopup)).toEqual([]);
+
+  // Popup closes back onto the active site without blinking off; pause still clears immediately.
+  browser.next={candidate:{site:'example.com',tab:1,window:1,sound:false},idle:'active'};
+  c.popupClosed(true);
+  await new Promise(resolve=>setTimeout(resolve,180));
+  expect(paints.slice(beforePopup)).toEqual([]);
+  const snap=await repo.read();
+  const days=await repo.days(snap,Object.keys(snap.state.refs));
+  expect(Object.values(days).reduce((ms,d)=>ms+total(d),0)).toBe(61000);
+  await c.command({kind:'pause'});
+  await waitFor(()=>paints.at(-1)===null);
+});
+
 
 it('recognizes only a valid earlier reminder report, keeping the current protocol strict',async()=>{
   const {browser,coordinator:c}=setup();
