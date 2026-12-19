@@ -1,4 +1,5 @@
 import { addDates, dateAt } from './core';
+import { FOCUS_INTENTION_MAX, normalizeSingleLine } from './reflections';
 
 export const MINUTE = 60_000;
 export const focusPolicies = ['timer', 'block', 'allow'] as const;
@@ -9,6 +10,7 @@ export type FocusConfig = {
   breakMinutes: number; // 0..120, 0 disables break
   policy: FocusPolicy;
   list: string[];
+  intention?: string | null;
 };
 
 export type FocusSession = {
@@ -36,6 +38,7 @@ export type FocusSession = {
   recordingAvailable: boolean;
   attributionStopped: boolean;
   partial: boolean;
+  intention: string | null;
 };
 
 export type FocusSlip = {
@@ -54,6 +57,8 @@ export type FocusSlip = {
   breakMs: number;
   breakUsed: boolean;
   dates: string[];
+  intention: string | null;
+  reflection: string | null;
 };
 
 export type FocusCompletion = {
@@ -142,6 +147,12 @@ export function startFocus(
   const policy: FocusPolicy = trackingActive ? config.policy : 'timer';
   const list = policy === 'timer' ? [] : [...new Set(config.list)].sort();
   if (policy !== 'timer' && !list.length) return false;
+  let intention: string | null = null;
+  if (config.intention !== undefined && config.intention !== null) {
+    const normalized = normalizeSingleLine(config.intention, FOCUS_INTENTION_MAX);
+    if (normalized === undefined) return false;
+    intention = normalized;
+  }
   const mode = config.focusMinutes === null ? 'open' : 'timed';
   const focusMs = config.focusMinutes === null ? 0 : config.focusMinutes * MINUTE;
   const today = dateAt(now, zone);
@@ -171,6 +182,7 @@ export function startFocus(
     recordingAvailable: trackingActive,
     attributionStopped: !trackingActive,
     partial: false,
+    intention,
   };
   return true;
 }
@@ -196,6 +208,8 @@ function finalizeFocus(focus: FocusState, now: number, zone: string, early: bool
     breakMs: s.breakMs,
     breakUsed: false,
     dates,
+    intention: s.intention,
+    reflection: null,
   };
   focus.slip = slip;
   focus.session = null;
@@ -338,6 +352,7 @@ export function startBreak(focus: FocusState, now: number, zone: string): boolea
     recordingAvailable: false,
     attributionStopped: true,
     partial: false,
+    intention: null,
   };
   return true;
 }

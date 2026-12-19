@@ -3,8 +3,20 @@ import { playChime } from './chime';
 import { breakElapsedAt, focusElapsedAt, focusRemainingAt, validBreakMinutes, validFocusMinutes, type FocusPolicy, type FocusSlip } from './focus';
 import { Art } from './personal-ui';
 import { duration } from './print';
-import type { Command, FocusSessionView, Report } from './protocol';
+import { FOCUS_INTENTION_MAX, FOCUS_REFLECTION_MAX, normalizeMultiline, normalizeSingleLine } from './reflections';
+import type { Command, FocusSessionView, Report, Response } from './protocol';
 import { exclusionKey } from './site';
+
+function focusReflectErrorText(error: string) {
+  switch (error) {
+    case 'quota': return 'Storage is full. Your draft is preserved—free space in Settings → Data & privacy and retry.';
+    case 'limit': return 'Maximum reflections reached for this date. Your draft is preserved.';
+    case 'stale': return 'This Focus receipt is no longer active. Your draft is preserved so you can copy it.';
+    case 'clock': return 'The system clock changed unexpectedly. Correct it and retry; your draft is preserved.';
+    case 'invalid': return 'Could not save this reflection. Check the length and characters, then retry.';
+    default: return 'Could not save right now. Your draft is preserved; try again.';
+  }
+}
 
 export function clockFormat(ms: number) {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -38,14 +50,18 @@ export function FocusPage({
   loadList,
   refresh,
   onOpenDaily,
+  onReflect,
+  updatePending = false,
   chimeNote: externalChimeNote = '',
 }: {
   report: Report;
   busy: boolean;
-  act: (command: Command) => Promise<void>;
+  act: (command: Command) => Promise<boolean | void>;
   loadList: () => Promise<string[] | null>;
   refresh: () => Promise<void>;
   onOpenDaily: (date: string) => void;
+  onReflect?: (slipId: string, text: string) => Promise<Response>;
+  updatePending?: boolean;
   chimeNote?: string;
 }) {
   const { focus, status, exclusions } = report;
@@ -58,6 +74,8 @@ export function FocusPage({
   const [policy, setPolicy] = useState<FocusPolicy>('timer');
   const [host, setHost] = useState('');
   const [list, setList] = useState<string[]>([]);
+  const [intention, setIntention] = useState('');
+  const [intentionError, setIntentionError] = useState('');
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [revealedList, setRevealedList] = useState<string[] | null>(null);
   const [loadingList, setLoadingList] = useState(false);
@@ -98,6 +116,9 @@ export function FocusPage({
   const candidateExcluded = !!candidateKey && exclusions.includes(candidateKey);
   const effectivePolicy: FocusPolicy = pausedTracking ? 'timer' : policy;
   const listValid = effectivePolicy === 'timer' || list.length > 0;
+  const normalizedIntention = normalizeSingleLine(intention, FOCUS_INTENTION_MAX);
+  const intentionValid = normalizedIntention !== undefined;
+  const intentionCount = normalizedIntention === null ? 0 : (normalizedIntention?.length ?? intention.length);
 
   const toggleReveal = async () => {
     if (revealedList) { setRevealedList(null); return; }
@@ -141,6 +162,7 @@ export function FocusPage({
                   : `${duration(s.focusMs)} planned${s.breakMs > 0 ? ` · ${duration(s.breakMs)} break next` : ''}`}
             </p>
             {!isBreak && <p className="quiet small">{policyLabel}</p>}
+            {!isBreak && s.intention && <p className="small focus-intention-display" dir="auto">Focusing on: “{s.intention}”</p>}
             {s.paused && <p className="small">Timer paused. Restrictions are lifted until you resume.</p>}
             {pausedTracking && !isBreak && <p className="small quiet">Tracking is paused globally. Only elapsed timer continues.</p>}
           </div>
@@ -288,16 +310,42 @@ export function FocusPage({
                 </div>
               )}
 
+              <label className="label focus-intention-field">
+                <span>What are you focusing on? <span className="quiet small">(optional)</span></span>
+                <input
+                  type="text"
+                  maxLength={FOCUS_INTENTION_MAX}
+                  value={intention}
+                  dir="auto"
+                  autoComplete="off"
+                  disabled={busy}
+                  placeholder="Optional — e.g., Finish draft or review PRs"
+                  onChange={e => { setIntention(e.target.value); setIntentionError(''); }}
+                />
+                <span className="quiet small mono">{intentionCount} / {FOCUS_INTENTION_MAX}</span>
+              </label>
+              {intentionError && <p role="alert" className="small">{intentionError}</p>}
+
               <button
                 className="button primary"
-                disabled={busy || !focusValid || !breakValid || !listValid}
-                onClick={() => void act({
-                  kind: 'focusStart',
-                  focusMinutes: parsedFocus,
-                  breakMinutes: parsedBreak,
-                  policy: effectivePolicy,
-                  list: effectivePolicy === 'timer' ? [] : list,
-                })}
+                disabled={busy || !focusValid || !breakValid || !listValid || !intentionValid}
+                onClick={async () => {
+                  const check = normalizeSingleLine(intention, FOCUS_INTENTION_MAX);
+                  if (check === undefined) {
+                    setIntentionError('Enter up to 140 characters without control characters.');
+                    return;
+                  }
+                  setIntentionError('');
+                  const ok = await act({
+                    kind: 'focusStart',
+                    focusMinutes: parsedFocus,
+                    breakMinutes: parsedBreak,
+                    policy: effectivePolicy,
+                    list: effectivePolicy === 'timer' ? [] : list,
+                    ...(check ? { intention: check } : {}),
+                  });
+                  if (ok !== false) setIntention('');
+                }}
               >
                 Start Focus
               </button>
@@ -310,7 +358,7 @@ export function FocusPage({
           </details>
         </div>
 
-        {slip && <FocusSlipCard slip={slip} canBreak={!session && slip.breakMs > 0 && !slip.breakUsed} busy={busy} act={act} onOpenDaily={onOpenDaily} />}
+        {slip && <FocusSlipCard slip={slip} canBreak={!session && slip.breakMs > 0 && !slip.breakUsed} busy={busy} updatePending={updatePending} act={act} onOpenDaily={onOpenDaily} onReflect={onReflect} />}
       </div>
     </section>
   );
@@ -320,15 +368,58 @@ export function FocusSlipCard({
   slip,
   canBreak,
   busy,
+  updatePending = false,
   act,
   onOpenDaily,
+  onReflect,
 }: {
   slip: FocusSlip;
   canBreak: boolean;
   busy: boolean;
-  act: (command: Command) => Promise<void>;
+  updatePending?: boolean;
+  act: (command: Command) => Promise<boolean | void>;
   onOpenDaily: (date: string) => void;
+  onReflect?: (slipId: string, text: string) => Promise<Response>;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const slipIdRef = useRef(slip.id);
+
+  useEffect(() => {
+    if (slipIdRef.current !== slip.id) {
+      slipIdRef.current = slip.id;
+      setEditing(false);
+      setDraft('');
+      setError('');
+    }
+  }, [slip.id]);
+
+  const receiptDate = slip.dates[slip.dates.length - 1] ?? slip.dates[0];
+  const normalized = normalizeMultiline(draft, FOCUS_REFLECTION_MAX);
+  const valid = normalized !== undefined;
+  const count = normalized === null ? 0 : (normalized?.length ?? draft.length);
+
+  const save = async (text: string) => {
+    if (!onReflect || saving || updatePending) return;
+    const check = normalizeMultiline(text, FOCUS_REFLECTION_MAX);
+    if (check === undefined) {
+      setError('Enter up to 400 plain-text characters without control characters.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    const res = await onReflect(slip.id, text);
+    setSaving(false);
+    if (res.ok) {
+      setEditing(false);
+      setDraft('');
+    } else {
+      setError(focusReflectErrorText(res.error));
+    }
+  };
+
   return (
     <article className="paper focus-paper stack" aria-label="Focus receipt">
       <div className="paper-wordmark">InternetReceipt</div>
@@ -339,6 +430,12 @@ export function FocusSlipCard({
       <div className="dashed" />
       <Art id="diver" style="original" className="paper-art" />
       <p className="paper-joke">Back at the surface.</p>
+      {slip.intention && (
+        <div className="focus-slip-section">
+          <span className="paper-section-label">INTENTION</span>
+          <p className="paper-reflection-text" dir="auto">{slip.intention}</p>
+        </div>
+      )}
       {slip.early && <p className="paper-evidence">Finished early</p>}
       {slip.delayed && <p className="paper-evidence">Completed while away or asleep</p>}
       <div className="dashed" />
@@ -355,12 +452,59 @@ export function FocusSlipCard({
         </dl>
       )}
       {slip.partial && <p className="paper-small">Partial recording · some intervals were paused or unverified.</p>}
+      {onReflect && (
+        <>
+          <div className="dashed" />
+          <div className="focus-slip-section">
+            {slip.reflection && !editing ? (
+              <>
+                <div className="paper-reflection-head">
+                  <span className="paper-section-label">ACCOMPLISHMENT</span>
+                  <div className="paper-reflection-actions">
+                    <button type="button" className="text-btn paper-text-btn" disabled={saving || updatePending} onClick={() => { setDraft(slip.reflection ?? ''); setError(''); setEditing(true); }}>Edit</button>
+                    <button type="button" className="text-btn paper-text-btn" disabled={saving || updatePending} onClick={() => void save('')}>Delete</button>
+                  </div>
+                </div>
+                <p className="paper-reflection-text" dir="auto">{slip.reflection}</p>
+                {receiptDate && <p className="paper-small">Saved to daily receipt ({receiptDate}).</p>}
+              </>
+            ) : (
+              <>
+                <label className="paper-section-label" htmlFor="focus-accomplishment">What did you accomplish? (optional)</label>
+                <textarea
+                  id="focus-accomplishment"
+                  className="paper-textarea"
+                  dir="auto"
+                  rows={2}
+                  maxLength={FOCUS_REFLECTION_MAX}
+                  disabled={saving || updatePending}
+                  value={draft}
+                  placeholder="Optional — note what came out of this session"
+                  onChange={e => setDraft(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Escape' && editing) { e.preventDefault(); setEditing(false); setError(''); }
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void save(draft); }
+                  }}
+                />
+                <div className="paper-reflection-bar">
+                  <span className="paper-small">{count} / {FOCUS_REFLECTION_MAX}</span>
+                  <div className="paper-reflection-actions">
+                    {editing && <button type="button" className="text-btn paper-text-btn" disabled={saving} onClick={() => { setEditing(false); setError(''); }}>Cancel</button>}
+                    <button type="button" className="text-btn paper-text-btn paper-save-btn" disabled={saving || updatePending || !valid || (!editing && normalized === null)} onClick={() => void save(draft)}>Save</button>
+                  </div>
+                </div>
+              </>
+            )}
+            {error && <p role="alert" className="paper-small reflection-error">{error}</p>}
+          </div>
+        </>
+      )}
       <div className="dashed" />
       <div className="actions">
         {canBreak && <button className="button primary" disabled={busy} onClick={() => void act({ kind: 'focusBreak' })}>Start {duration(slip.breakMs)} break</button>}
         <button className="button secondary" disabled={busy} onClick={() => void act({ kind: 'focusDismiss' })}>Dismiss</button>
       </div>
-      {slip.dates[0] && <button type="button" className="text-btn centered" onClick={() => onOpenDaily(slip.dates[0]!)}>View daily receipt ({slip.dates[0]})</button>}
+      {receiptDate && <button type="button" className="text-btn centered" onClick={() => onOpenDaily(receiptDate)}>View daily receipt ({receiptDate})</button>}
     </article>
   );
 }
@@ -373,7 +517,7 @@ export function FocusPreferences({
 }: {
   report: Report;
   busy: boolean;
-  act: (command: Command) => Promise<void>;
+  act: (command: Command) => Promise<boolean | void>;
   setChimeNote?: (msg: string) => void;
 }) {
   return (

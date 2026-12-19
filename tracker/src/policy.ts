@@ -109,7 +109,7 @@ export function answer(r:Rule,d:Day|undefined,key:string,action:Action,minutes:n
 export type Slip={id:string;key:string;action:Action;inline:boolean;minutes:number;used:number;limit:number;
   intended:number;consumed:number;grants:number;reset:string;zone:string;voice:string;theme:string;
   focusElapsed?:number;focusRemaining?:number|null;focusMode?:'timed'|'open'};
-export type Listing={key:string;minutes:number;mode:Mode;ask:boolean;limit:number;used:number};
+export type Listing={key:string;minutes:number;mode:Mode;ask:boolean;limit:number;used:number;note:string|null};
 export type Directory={date:string;generation:number;partial:boolean;sites:Listing[]};
 
 export function retireFocusBinding(f:Features,session:FocusSession|null):boolean{

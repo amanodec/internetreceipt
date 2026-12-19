@@ -4,10 +4,23 @@ import { canonicalSite, RULES } from './site';
 import { addDates, initial, prune, total, type Day, type Days, type State } from './core';
 import { summarize, type DailySummary } from './summary';
 import { validRecovery, type RecoveredReceipt } from './recovery';
+import {
+  DAILY_REFLECTION_MAX,
+  FOCUS_INTENTION_MAX,
+  FOCUS_REFLECTION_MAX,
+  FOCUS_REFLECTIONS_PER_DAY_MAX,
+  SITE_NOTE_MAX,
+  SITE_NOTES_MAX,
+  normalizeMultiline,
+  normalizeSingleLine,
+  type DailyReflectionRecord,
+  type FocusReflectionEntry,
+  type SiteNotesRecord,
+} from './reflections';
 
 const DB_VERSION=1;
 type Sealed={iv:Uint8Array<ArrayBuffer>;bytes:ArrayBuffer};
-type Snapshot={revision:number;key:CryptoKey;state:State;pending?:Record<string,DailySummary>;today?:string;maintenanceChanged?:boolean;recovery?:RecoveredReceipt;loadedRecovery?:RecoveredReceipt;loadedDays?:Map<string,string>};
+type Snapshot={revision:number;key:CryptoKey;state:State;pending?:Record<string,DailySummary>;today?:string;maintenanceChanged?:boolean;recovery?:RecoveredReceipt;loadedRecovery?:RecoveredReceipt;loadedDays?:Map<string,string>;pendingReflections?:Record<string,DailyReflectionRecord|null>;pendingSiteNotes?:SiteNotesRecord|null};
 type Meta={schema:1;revision:number};
 export class StaleRevision extends Error {}
 const integer=(value:unknown):value is number=>Number.isSafeInteger(value)&&Number(value)>=0;
@@ -16,7 +29,8 @@ const date=(value:unknown):value is string=>typeof value==='string'&&/^\d{4}-\d{
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value);
 const site=(value:unknown):value is string=>typeof value==='string'&&canonicalSite('https://'+value)===value;
 function record(value:unknown): value is Record<string,unknown>{
-  return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;
+  return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype&&
+    !['__proto__','constructor','prototype'].some(k=>Object.hasOwn(value,k));
 }
 function keys(value:Record<string,unknown>,expected:string){
   return Object.keys(value).sort().join(' ')===expected.split(' ').sort().join(' ');
@@ -71,7 +85,7 @@ export function validFocus(f:unknown,excluded:string[],consent:0|1,status:string
   if(!consent&&(f.session!==null||f.slip!==null||f.completion!==null))return false;
   if(f.session!==null){
     const s=f.session;
-    if(!record(s)||!keys(s,'id revision mode phase paused focusMs breakMs anchor elapsed breakElapsed deadline watermark policy list startedDate dates browsingMs audioMs opens blocks lastBlockedKey recordingAvailable attributionStopped partial')||
+    if(!record(s)||!keys(s,'id revision mode phase paused focusMs breakMs anchor elapsed breakElapsed deadline watermark policy list startedDate dates browsingMs audioMs opens blocks lastBlockedKey recordingAvailable attributionStopped partial intention')||
       !uuid(s.id)||!integer(s.revision)||!s.revision||!['timed','open'].includes(String(s.mode))||!['focus','break'].includes(String(s.phase))||
       typeof s.paused!=='boolean'||!integer(s.focusMs)||s.focusMs>1440*MINUTE||!integer(s.breakMs)||s.breakMs>120*MINUTE||
       (s.mode==='open'?s.focusMs!==0:s.focusMs<MINUTE)||
@@ -84,16 +98,19 @@ export function validFocus(f:unknown,excluded:string[],consent:0|1,status:string
       !date(s.startedDate)||!Array.isArray(s.dates)||!s.dates.length||s.dates.length>400||!s.dates.every(date)||
       !integer(s.browsingMs)||!integer(s.audioMs)||s.audioMs>s.browsingMs||!integer(s.opens)||!integer(s.blocks)||
       !(s.lastBlockedKey===null||site(s.lastBlockedKey))||typeof s.recordingAvailable!=='boolean'||
-      typeof s.attributionStopped!=='boolean'||typeof s.partial!=='boolean')return false;
+      typeof s.attributionStopped!=='boolean'||typeof s.partial!=='boolean'||
+      !(s.intention===null||typeof s.intention==='string'&&normalizeSingleLine(s.intention,FOCUS_INTENTION_MAX)===s.intention))return false;
   }
   if(f.slip!==null){
     const p=f.slip;
-    if(!record(p)||!keys(p,'id finishedAt mode plannedMs elapsedMs early delayed browsingMs audioMs opens blocks partial breakMs breakUsed dates')||
+    if(!record(p)||!keys(p,'id finishedAt mode plannedMs elapsedMs early delayed browsingMs audioMs opens blocks partial breakMs breakUsed dates intention reflection')||
       !uuid(p.id)||!integer(p.finishedAt)||!['timed','open'].includes(String(p.mode))||!integer(p.plannedMs)||p.plannedMs>1440*MINUTE||
       !integer(p.elapsedMs)||typeof p.early!=='boolean'||typeof p.delayed!=='boolean'||
       (p.browsingMs===null?(p.audioMs!==null||p.opens!==null):( !integer(p.browsingMs)||!integer(p.audioMs)||p.audioMs>p.browsingMs||!integer(p.opens)))||
       !integer(p.blocks)||typeof p.partial!=='boolean'||!integer(p.breakMs)||p.breakMs>120*MINUTE||typeof p.breakUsed!=='boolean'||
-      !Array.isArray(p.dates)||!p.dates.length||p.dates.length>400||!p.dates.every(date))return false;
+      !Array.isArray(p.dates)||!p.dates.length||p.dates.length>400||!p.dates.every(date)||
+      !(p.intention===null||typeof p.intention==='string'&&normalizeSingleLine(p.intention,FOCUS_INTENTION_MAX)===p.intention)||
+      !(p.reflection===null||typeof p.reflection==='string'&&normalizeMultiline(p.reflection,FOCUS_REFLECTION_MAX)===p.reflection))return false;
   }
   if(f.completion!==null){
     if(f.session!==null)return false;
@@ -105,10 +122,36 @@ export function validFocus(f:unknown,excluded:string[],consent:0|1,status:string
   }
   return true;
 }
+export function validFocusReflectionEntry(e:unknown):e is FocusReflectionEntry{
+  return record(e)&&keys(e,'id finishedAt mode plannedMs elapsedMs intention reflection')&&
+    uuid(e.id)&&integer(e.finishedAt)&&(e.mode==='timed'||e.mode==='open')&&
+    integer(e.plannedMs)&&e.plannedMs<=1440*MINUTE&&(e.mode==='open'?e.plannedMs===0:e.plannedMs>=MINUTE)&&
+    integer(e.elapsedMs)&&
+    (e.intention===null||typeof e.intention==='string'&&normalizeSingleLine(e.intention,FOCUS_INTENTION_MAX)===e.intention)&&
+    typeof e.reflection==='string'&&normalizeMultiline(e.reflection,FOCUS_REFLECTION_MAX)===e.reflection;
+}
+export function validDailyReflection(value:unknown,expected:string):value is DailyReflectionRecord{
+  if(!record(value)||!keys(value,'version date text focus')||value.version!==1||value.date!==expected||!date(value.date))return false;
+  if(!(value.text===null||typeof value.text==='string'&&normalizeMultiline(value.text,DAILY_REFLECTION_MAX)===value.text))return false;
+  if(!Array.isArray(value.focus)||value.focus.length>FOCUS_REFLECTIONS_PER_DAY_MAX)return false;
+  if(value.text===null&&value.focus.length===0)return false;
+  const seen=new Set<string>();
+  for(const e of value.focus){
+    if(!validFocusReflectionEntry(e)||seen.has(e.id))return false;
+    seen.add(e.id);
+  }
+  return true;
+}
+export function validSiteNotes(value:unknown):value is SiteNotesRecord{
+  if(!record(value)||!keys(value,'version notes')||value.version!==1||!record(value.notes))return false;
+  const entries=Object.entries(value.notes);
+  return entries.length>0&&entries.length<=SITE_NOTES_MAX&&
+    entries.every(([k,v])=>site(k)&&typeof v==='string'&&normalizeSingleLine(v,SITE_NOTE_MAX)===v);
+}
 function validState(s:unknown):s is State{
-  if(!record(s)||!keys(s,schema2Keys+' reminder features focus valuation'))return false;
+  if(!record(s)||!keys(s,schema2Keys+' reminder features focus valuation reflectionRefs hasSiteNotes'))return false;
   if(!record(s.reminder)||!keys(s.reminder,'enabled minute lastDate')||typeof s.reminder.enabled!=='boolean'||!integer(s.reminder.minute)||s.reminder.minute>=1440||!(s.reminder.lastDate===null||date(s.reminder.lastDate)))return false;
-  if(s.schema!==5||![7,30,90,365].includes(s.retention as number)||
+  if(s.schema!==6||![7,30,90,365].includes(s.retention as number)||
     !(s.archiveStart===null||date(s.archiveStart))||!record(s.summaryRefs)||Object.keys(s.summaryRefs).length>400||
     !Object.entries(s.summaryRefs).every(([d,id])=>date(d)&&typeof s.archiveStart==='string'&&d>=s.archiveStart&&uuid(id))||
     !['system','light','dark'].includes(s.theme as string)||!['funny','wholesome','minimal','off'].includes(s.voice as string)||typeof s.siteHumor!=='boolean'||s.rules!==RULES||![0,1].includes(s.consent as number)||
@@ -118,6 +161,9 @@ function validState(s:unknown):s is State{
     !integer(s.version)||!integer(s.generation)||!integer(s.watermark)||typeof s.nonce!=='string'||
     (s.nonce!==''&&!uuid(s.nonce))||!record(s.refs)||Object.keys(s.refs).length>365||
     !Object.entries(s.refs).every(([d,id])=>date(d)&&uuid(id))||
+    !record(s.reflectionRefs)||Object.keys(s.reflectionRefs).length>365||
+    !Object.entries(s.reflectionRefs).every(([d,id])=>date(d)&&uuid(id))||
+    typeof s.hasSiteNotes!=='boolean'||
     !Array.isArray(s.recent)||s.recent.length>4096||!s.recent.every(e=>record(e)&&keys(e,'key at')&&typeof e.key==='string'&&/^(open|close):\d+$/.test(e.key)&&integer(e.at)))return false;
   try{new Intl.DateTimeFormat('en',{timeZone:s.zone});}catch{return false;}
   if(!validFeatures(s.features,s.exclusions))return false;
@@ -130,15 +176,19 @@ function validState(s:unknown):s is State{
     if(!fs||fs.phase!=='focus'||fs.paused||fs.policy==='timer'||fs.revision!==f.pending.revision)return false;
   }
   if(f.reminderPending!==null&&(s.status!=='on'||!s.reminder.enabled||!s.refs[f.reminderPending]||typeof s.reminder.lastDate!=='string'||f.reminderPending>s.reminder.lastDate))return false;
-  if(!s.consent&&(f.alerts||f.badge||Object.keys(f.rules).length))return false;
+  if(!s.consent&&(f.alerts||f.badge||Object.keys(f.rules).length||Object.keys(s.reflectionRefs).length||s.hasSiteNotes))return false;
   const c=s.cursor;
   if(c===null)return true;
-  if(s.status!=='on'||!record(c)||!(keys(c,'end candidate mode soundSince date stretch visited coverageStart')||
-      keys(c,'end candidate mode soundSince date stretch visited coverageStart gapDate gapQuarter gapMs'))||
+  if(s.status!=='on'||!record(c))return false;
+  const hasGap=['gapDate','gapQuarter','gapMs'].every(k=>Object.hasOwn(c,k));
+  const hasPending=Object.hasOwn(c,'pendingAudioSince');
+  const expectedCursorKeys='end candidate mode soundSince date stretch visited coverageStart'+(hasGap?' gapDate gapQuarter gapMs':'')+(hasPending?' pendingAudioSince':'');
+  if(!keys(c,expectedCursorKeys)||
     !integer(c.end)||!integer(c.coverageStart)||c.coverageStart>c.end||c.end>s.watermark||
     !integer(c.stretch)||!date(c.date)||typeof c.visited!=='boolean'||!['none','audio','active'].includes(c.mode as string)||
     !(c.soundSince===null||integer(c.soundSince)&&c.soundSince<=c.end)||
-    (c.gapDate!==undefined&&(!date(c.gapDate)||!integer(c.gapQuarter)||Number(c.gapQuarter)>=96||!integer(c.gapMs))))return false;
+    (hasGap&&(!date(c.gapDate)||!integer(c.gapQuarter)||Number(c.gapQuarter)>=96||!integer(c.gapMs)))||
+    (hasPending&&(c.mode!=='none'||c.soundSince===null||!integer(c.pendingAudioSince)||c.pendingAudioSince<c.coverageStart||c.pendingAudioSince>c.end)))return false;
   const a=c.candidate;
   return a===null?c.mode==='none':record(a)&&keys(a,'site tab window sound')&&site(a.site)&&integer(a.tab)&&integer(a.window)&&typeof a.sound==='boolean';
 }
@@ -250,6 +300,15 @@ export class Repository {
     if(wasV4)state={...state as object,schema:5,focus:initialFocus(),valuation:null};
     const earlyFocus=record(state)&&state.schema===5&&record(state.focus)&&keys(state.focus,'badge sound session slip');
     if(earlyFocus&&record(state)&&record(state.focus))state={...state,focus:{...state.focus,autoOpen:true,completion:null}};
+    const wasV5=record(state)&&state.schema===5;
+    if(wasV5&&record(state)){
+      const focus=record(state.focus)?{
+        ...state.focus,
+        session:record(state.focus.session)?{...state.focus.session,intention:null}:state.focus.session,
+        slip:record(state.focus.slip)?{...state.focus.slip,intention:null,reflection:null}:state.focus.slip,
+      }:state.focus;
+      state={...state,schema:6,focus,reflectionRefs:{},hasSiteNotes:false};
+    }
     if(!validState(state))throw Error('Unsupported or invalid control');
     // Users without a previous badge setting receive the default after tracking consent.
     if(legacy||beforeReminder||prior)state.features.badge=state.consent===1;
@@ -266,8 +325,8 @@ export class Repository {
       for(const day of Object.values(days))day.partial=true;
       state.cursor=null;state.recent=[];state.generation++;
       await this.commit(snapshot,days,[]);
-    }else if(priorFeatures||earlyReminder||earlyFocus){
-      // Presentation migrations do not change the accounting cursor.
+    }else if(priorFeatures||earlyReminder||earlyFocus||wasV5){
+      // Presentation and additive schema migrations do not change the accounting cursor.
       await this.commit(snapshot,{},[]);
     }
     return snapshot;
@@ -304,6 +363,25 @@ export class Repository {
       result[d]=value;
     }));
     return result;
+  }
+  async reflection(snapshot:Snapshot,targetDate:string):Promise<DailyReflectionRecord|null>{
+    const id=snapshot.state.reflectionRefs[targetDate];
+    if(!id)return null;
+    const db=await this.db(),tx=db.transaction('sealed','readonly'),done=complete(tx),store=tx.objectStore('sealed');
+    const [meta,sealed]=await Promise.all([request<Meta>(store.get('meta')),request<Sealed|undefined>(store.get(id)),done]);
+    if(meta.revision!==snapshot.revision)throw new StaleRevision('Stale revision');
+    const value=await unseal(snapshot.key,'reflection:'+id,sealed);
+    if(!validDailyReflection(value,targetDate))throw Error('Invalid daily reflection');
+    return value;
+  }
+  async siteNotes(snapshot:Snapshot):Promise<SiteNotesRecord|null>{
+    if(!snapshot.state.hasSiteNotes)return null;
+    const db=await this.db(),tx=db.transaction('sealed','readonly'),done=complete(tx),store=tx.objectStore('sealed');
+    const [meta,sealed]=await Promise.all([request<Meta>(store.get('meta')),request<Sealed|undefined>(store.get('siteNotes')),done]);
+    if(meta.revision!==snapshot.revision)throw new StaleRevision('Stale revision');
+    const value=await unseal(snapshot.key,'siteNotes',sealed);
+    if(!validSiteNotes(value))throw Error('Invalid site notes');
+    return value;
   }
   async maintain(snapshot:Snapshot,today:string,now=Date.parse(today+'T12:00:00Z')){
     const s=snapshot.state,first=addDates(today,-399);
@@ -347,6 +425,32 @@ export class Repository {
       const id=state.summaryRefs[d.date]??(state.summaryRefs[d.date]=crypto.randomUUID());
       return [id,await seal(key,'summary:'+id,d)] as const;
     }));
+    const deletes=[...removed];
+    const reflectionEntries:[string,Sealed][]=[];
+    if(snapshot.pendingReflections){
+      for(const [d,rec] of Object.entries(snapshot.pendingReflections)){
+        if(!date(d))throw Error('Invalid reflection date');
+        if(rec===null){
+          const oldId=state.reflectionRefs[d];
+          if(oldId){deletes.push(oldId);delete state.reflectionRefs[d];}
+        }else{
+          if(!validDailyReflection(rec,d))throw Error('Invalid daily reflection');
+          const id=state.reflectionRefs[d]??(state.reflectionRefs[d]=crypto.randomUUID());
+          reflectionEntries.push([id,await seal(key,'reflection:'+id,rec)]);
+        }
+      }
+    }
+    let sealedSiteNotes:Sealed|null=null;
+    if(snapshot.pendingSiteNotes!==undefined){
+      if(snapshot.pendingSiteNotes===null){
+        state.hasSiteNotes=false;
+        deletes.push('siteNotes');
+      }else{
+        if(!validSiteNotes(snapshot.pendingSiteNotes))throw Error('Invalid site notes');
+        state.hasSiteNotes=true;
+        sealedSiteNotes=await seal(key,'siteNotes',snapshot.pendingSiteNotes);
+      }
+    }
     if(!validState(state))throw Error('Invalid control');
     const entries=await Promise.all(dirtyDays.map(async({day})=>{
       const id=state.refs[day.date];return [id,await seal(key,'day:'+id,day)] as const;
@@ -366,8 +470,9 @@ export class Repository {
       if(!guard()){cancelled=true;tx.abort();return;}
       if(create?current!==undefined:current?.schema!==1||current.revision!==revision){stale=true;tx.abort();return;}
       if(create)store.put(key,'key');
-      for(const id of removed)store.delete(id);
-      for(const [id,value] of [...entries,...archived])store.put(value,id);
+      for(const id of deletes)store.delete(id);
+      for(const [id,value] of [...entries,...archived,...reflectionEntries])store.put(value,id);
+      if(sealedSiteNotes)store.put(sealedSiteNotes,'siteNotes');
       if(sealedRecovery)store.put(sealedRecovery,'recovery');
       store.put(control,'control');
       store.put({schema:1,revision:revision+1},'meta');
@@ -379,10 +484,11 @@ export class Repository {
     }
     snapshot.revision++;
     snapshot.pending={};snapshot.maintenanceChanged=false;
+    delete snapshot.pendingReflections;delete snapshot.pendingSiteNotes;
     for(const {day,json} of dirtyDays)loadedDays.set(day.date,json);
     for(const date of [...loadedDays.keys()])if(!state.refs[date])loadedDays.delete(date);
     if(sealedRecovery)snapshot.loadedRecovery=recovery;
-    if(removed.includes('recovery'))delete snapshot.loadedRecovery;
+    if(deletes.includes('recovery'))delete snapshot.loadedRecovery;
     return true;
   }
   async reset(){

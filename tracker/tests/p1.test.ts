@@ -162,14 +162,14 @@ it('P1-B (T5): requires matching transition evidence and rejects D4 unrelated st
     const Asound = { ...A, sound: true };
     observe(state, days, { at: base, end: base, candidate: Asound, idle: 'idle', hint: { kind: 'refresh' }, nonce: 'n' });
     observe(state, days, { at: base + 10_000, end: base + 10_000, candidate: Asound, idle: 'idle', hint: { kind: 'refresh' }, nonce: 'n' });
-    // Tab switch under idle hint -> rejected
+    // Tab switch under idle hint -> [base+10s, base+20s) rejected while prior verified 10s remains
     observe(state, days, { at: base + 20_000, end: base + 20_000, candidate: B, idle: 'idle', hint: { kind: 'idle' }, nonce: 'n' });
-    expect(days['2026-12-19']?.sites['example.com']).toBeUndefined();
-    // Sound loss under nav-only tab hint -> rejected
+    expect(days['2026-12-19']?.sites['example.com']?.ms).toBe(10_000);
+    // Sound loss under nav-only tab hint -> [40s, 50s) rejected while prior verified 20s remains
     observe(state, days, { at: base + 30_000, end: base + 30_000, candidate: { ...B, sound: true }, idle: 'idle', hint: { kind: 'refresh' }, nonce: 'n' });
     observe(state, days, { at: base + 40_000, end: base + 40_000, candidate: { ...B, sound: true }, idle: 'idle', hint: { kind: 'refresh' }, nonce: 'n' });
     observe(state, days, { at: base + 50_000, end: base + 50_000, candidate: B, idle: 'idle', hint: { kind: 'tab', tab: 2, nav: true }, nonce: 'n' });
-    expect(days['2026-12-19']?.audio ?? 0).toBe(0);
+    expect(days['2026-12-19']?.audio).toBe(20_000);
   }
 });
 
@@ -286,8 +286,8 @@ it('P1-D (T7): confirms idle sound promptly at 5s without backfill on mute', asy
 
     const snap = await repo.read();
     const day = (await repo.days(snap, Object.keys(snap.state.refs)))['2026-12-19']!;
-    expect(day.audio).toBe(115_000);
-    expect(total(day)).toBe(130_000);
+    expect(day.audio).toBe(120_000);
+    expect(total(day)).toBe(135_000);
   }
 
   // Mute before 5s cancels confirmation and adds zero audio

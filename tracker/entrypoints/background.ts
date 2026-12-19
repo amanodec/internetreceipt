@@ -33,11 +33,14 @@ export default defineBackground(() => {
   chrome.permissions.onAdded.addListener(permissions=>{if(permissions.permissions?.includes('notifications'))registerNotificationClick();});
   chrome.permissions.onRemoved.addListener(permissions=>{if(permissions.permissions?.includes('notifications'))void coordinator.gentlePermissionLost();});
   chrome.tabs.onActivated.addListener(({windowId,tabId})=>{void coordinator.event({kind:'activate',window:windowId,tab:tabId});});
-  chrome.tabs.onUpdated.addListener((id,change)=>{
+  chrome.tabs.onUpdated.addListener((id,change,tab)=>{
     const nav=Object.hasOwn(change,'url')||change.discarded===true;
     const sound=Object.hasOwn(change,'audible')||Object.hasOwn(change,'mutedInfo');
     if(nav||sound||Object.hasOwn(change,'status')){
-      void coordinator.event({kind:'tab',tab:id,...(nav?{nav:true}:{}),...(sound?{sound:true}:{})},undefined,undefined,undefined,Object.hasOwn(change,'url')||change.status==='loading'?id:undefined);
+      const hint={kind:'tab' as const,tab:id,...(nav?{nav:true}:{}),...(sound?{sound:true}:{})};
+      const invalidTab=Object.hasOwn(change,'url')||change.status==='loading'?id:undefined;
+      if(tab?.active===false)void coordinator.event(hint,undefined,undefined,undefined,invalidTab,true);
+      else void coordinator.event(hint,undefined,undefined,undefined,invalidTab);
     }
   });
   chrome.tabs.onCreated.addListener(tab=>{
@@ -72,7 +75,7 @@ export default defineBackground(() => {
     const popup=sender.url===chrome.runtime.getURL('popup.html');
     if(popup&&!['read','open','pause','resume','popupClosed','focusBreak','focusAcknowledge','focusChime'].includes(message.kind)||message.kind==='popupClosed'&&!popup)return false;
     const source=sender.tab?.id!==undefined&&sender.documentId?{tab:sender.tab.id,window:sender.tab.windowId,document:sender.documentId}:undefined;
-    void coordinator.command(message,source).then(respond,()=>respond({ok:false,error:'interrupted'}));
+    void coordinator.command(message,source,popup?'popup':'options').then(respond,()=>respond({ok:false,error:'interrupted'}));
     return true;
   });
   // Registration above is synchronous. Restrict both storage areas before any ordinary work.

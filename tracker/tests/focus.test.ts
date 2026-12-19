@@ -418,7 +418,7 @@ it('enforces Focus precedence over site budgets/visits, counts distinct entries,
   d.sites['a.com'] = { ms: 2 * MINUTE, visits: 1 };
   s.features.alerts = true;
   edit(s.features, 'a.com', { mode: 'Gentle', minutes: 1, ask: false }, '2026-12-18', d);
-  const fSess = { id: crypto.randomUUID(), revision: 1, mode: 'timed' as const, phase: 'focus' as const, paused: false, focusMs: 25 * MINUTE, breakMs: 0, anchor: 0, elapsed: 0, breakElapsed: 0, deadline: 25 * MINUTE, watermark: 0, policy: 'block' as const, list: ['a.com'], startedDate: '2026-12-18', dates: ['2026-12-18'], browsingMs: 0, audioMs: 0, opens: 0, blocks: 0, lastBlockedKey: null, recordingAvailable: true, attributionStopped: false, partial: false };
+  const fSess = { id: crypto.randomUUID(), revision: 1, mode: 'timed' as const, phase: 'focus' as const, paused: false, focusMs: 25 * MINUTE, breakMs: 0, anchor: 0, elapsed: 0, breakElapsed: 0, deadline: 25 * MINUTE, watermark: 0, policy: 'block' as const, list: ['a.com'], startedDate: '2026-12-18', dates: ['2026-12-18'], browsingMs: 0, audioMs: 0, opens: 0, blocks: 0, lastBlockedKey: null, recordingAvailable: true, attributionStopped: false, partial: false, intention: null };
   expect(arbitrate(s.features, d, { site: 'a.com', tab: 1, window: 1 }, fSess)).toBe(false);
   expect(s.features.pending?.action).toBe('Focus');
   expect(s.features.rules['a.com']?.noticed).toBe(true);

@@ -22,10 +22,21 @@ import {
 import type { GuardPort } from './guard';
 import type { FocusBadge, ToolbarBadge } from './badge';
 import { foldPeriod, personality } from './period';
-import { addDates, compare, count, dateAt, observe, quarterAt, resetSession, stop, total, type Days, type Hint, type Idle, type State } from './core';
+import { addDates, compare, count, dateAt, observe, quarterAt, resetSession, stop, total, verifiedInterval, type Days, type Hint, type Idle, type State } from './core';
 import { UnstableObservation, type BrowserPort, type Sample } from './browser';
 import { Repository, StaleRevision } from './repository';
 import { exclusionKey } from './site';
+import {
+  DAILY_REFLECTION_MAX,
+  FOCUS_REFLECTION_MAX,
+  FOCUS_REFLECTIONS_PER_DAY_MAX,
+  SITE_NOTE_MAX,
+  SITE_NOTES_MAX,
+  normalizeMultiline,
+  normalizeSingleLine,
+  type DailyReflectionRecord,
+  type FocusReflectionEntry,
+} from './reflections';
 import { REPORT_PROTOCOL, type Activity, type Command, type FocusReport, type Report, type Response } from './protocol';
 import { nextReminder, reminderAt, REMINDER_LATE_LIMIT, type ReminderPort } from './reminder';
 
@@ -53,6 +64,7 @@ export class Coordinator {
   private soundConfirmTimer:ReturnType<typeof setTimeout>|undefined;
   private soundConfirmEpoch=0;
   private soundConfirmTab:number|null=null;
+  private soundConfirmTarget:number|null=null;
   private anchorWall:number|null=null;
   private anchorMono:number|null=null;
   private clockCandidate:{wall:number;mono:number}|null=null;
@@ -117,18 +129,22 @@ export class Coordinator {
     },200);
   }
   private cancelSoundConfirm(){
-    this.soundConfirmEpoch++;clearTimeout(this.soundConfirmTimer);this.soundConfirmTimer=undefined;this.soundConfirmTab=null;
+    this.soundConfirmEpoch++;clearTimeout(this.soundConfirmTimer);this.soundConfirmTimer=undefined;this.soundConfirmTab=null;this.soundConfirmTarget=null;
   }
   private syncSoundConfirm(state:State,now:number){
-    this.cancelSoundConfirm();
     const c=state.cursor;
-    if(this.blocked||state.status!=='on'||!state.audio||!c||!c.candidate?.sound||c.mode!=='none'||c.soundSince===null)return;
-    const delay=c.soundSince+5000-now;
-    if(delay<=0||dateAt(now+delay,state.zone)!==c.date)return;
+    if(this.blocked||state.status!=='on'||!state.audio||!c||!c.candidate?.sound||c.mode!=='none'||c.soundSince===null){
+      this.cancelSoundConfirm();return;
+    }
+    const target=c.soundSince+5000,delay=target-now;
+    if(delay<=0||dateAt(now+delay,state.zone)!==c.date){this.cancelSoundConfirm();return;}
+    if(this.soundConfirmTimer!==undefined&&this.soundConfirmTab===c.candidate.tab&&this.soundConfirmTarget===target)return;
+    this.cancelSoundConfirm();
     const epoch=++this.soundConfirmEpoch,fence=this.fence,tEpoch=this.targetEpoch;
     this.soundConfirmTab=c.candidate.tab;
+    this.soundConfirmTarget=target;
     this.soundConfirmTimer=setTimeout(()=>{
-      this.soundConfirmTimer=undefined;this.soundConfirmTab=null;
+      this.soundConfirmTimer=undefined;this.soundConfirmTab=null;this.soundConfirmTarget=null;
       if(epoch===this.soundConfirmEpoch&&fence===this.fence&&tEpoch===this.targetEpoch&&!this.blocked&&dateAt(this.port.now(),state.zone)===c.date){
         void this.event({kind:'refresh'});
       }
@@ -304,7 +320,7 @@ export class Coordinator {
     await this.reminder?.gentle?.(false).catch(()=>{});
   }
   private retained(state:State,snap:Snapshot){
-    return Object.keys(state.refs).length+Object.keys(state.summaryRefs).length+Object.keys(snap.pending??{}).length>0||this.hasRecovery||!!snap.recovery||!!state.focus.session||!!state.focus.slip||!!state.focus.completion;
+    return Object.keys(state.refs).length+Object.keys(state.summaryRefs).length+Object.keys(state.reflectionRefs).length+Object.keys(snap.pending??{}).length>0||this.hasRecovery||!!snap.recovery||!!state.focus.session||!!state.focus.slip||!!state.focus.completion;
   }
   private async syncToolbarIndicator(state?:State){
     if(!this.reminder)return;
@@ -408,23 +424,18 @@ export class Coordinator {
     if(hint.kind!=='refresh'&&!(hint.kind==='tab'&&!life))this.sequence++;
     return {at:this.port.now(),sequence:this.sequence,fence:this.fence,breakSeq:this.breakSeq,knownNonce:this.knownNonce,hint,forceIdle,forceBlur,life};
   }
-  event(hint:Hint,forceIdle?:Idle,forceBlur?:boolean,life?:Life,invalidTab?:number){
+  event(hint:Hint,forceIdle?:Idle,forceBlur?:boolean,life?:Life,invalidTab?:number,backgroundTab=false){
     const isBreak=forceIdle==='locked'||forceBlur===true||hint.kind==='uncertain'||hint.kind==='idle'||hint.kind==='focus'||hint.kind==='activate'||hint.kind==='window'||(hint.kind==='tab'&&life?.event==='close');
     const isPlainRefresh=hint.kind==='refresh'&&!life&&!forceIdle&&!forceBlur&&invalidTab===undefined;
     if(isPlainRefresh&&this.pendingPlainRefresh)return Promise.resolve();
-    const isUnrelatedTab=hint.kind==='tab'&&!life&&!forceIdle&&!forceBlur&&
-      this.verified!==null&&this.verified.fence===this.fence&&this.verified.tab!==hint.tab&&
-      this.pendingBreaks===0&&(invalidTab===undefined||invalidTab!==this.boundSource);
-    if(isUnrelatedTab)return Promise.resolve();
-    // A URL/loading invalidation that cannot be proved unrelated must overtake
-    // earlier sampling, even when its binding has not been created yet.
-    // Otherwise a queued navigation can retire the just-shown helper.
+    const isUnrelated=(helperSafe:boolean)=>hint.kind==='tab'&&!life&&!forceIdle&&!forceBlur&&this.pendingBreaks===0&&(
+      this.verified!==null&&this.verified.fence===this.fence&&this.verified.tab!==hint.tab&&(invalidTab===undefined||invalidTab!==this.boundSource)||
+      backgroundTab&&helperSafe);
+    if(isUnrelated(!this.mayHaveHelpers||this.recoveryCheckedDate!==null&&invalidTab!==this.boundSource))return Promise.resolve();
+    // A URL/loading invalidation that cannot be proved unrelated overtakes
+    // queued intervention binding creation without discarding prior accounted time.
     if(hint.kind==='tab'&&!life&&invalidTab!==undefined)this.sequence++;
     if(isBreak){this.breakSeq++;this.pendingBreaks++;this.verified=null;this.settleEpisode=false;this.cancelSettle();this.cancelSoundConfirm();}
-    else if(hint.kind==='tab'&&!life){
-      if(hint.tab===this.verified?.tab)this.verified=null;
-      if(hint.tab===this.soundConfirmTab)this.cancelSoundConfirm();
-    }
     if(isPlainRefresh)this.pendingPlainRefresh=true;
     if(hint.kind==='activate'||hint.kind==='focus'||hint.kind==='uncertain'||invalidTab!==undefined&&invalidTab===this.boundSource||forceIdle)this.targetEpoch++;
     if(forceIdle==='locked'){
@@ -442,9 +453,7 @@ export class Coordinator {
       if(isPlainRefresh)this.pendingPlainRefresh=false;
       try{
         if(signal.fence!==this.fence)return;
-        if(hint.kind==='tab'&&!life&&!forceIdle&&!forceBlur&&
-          this.verified!==null&&this.verified.fence===this.fence&&this.verified.tab!==hint.tab&&
-          this.pendingBreaks===0&&(invalidTab===undefined||invalidTab!==this.boundSource))return;
+        if(isUnrelated(!this.mayHaveHelpers||this.recoveryCheckedDate!==null&&invalidTab!==this.boundSource))return;
         if(forceIdle==='locked'||this.mayHaveHelpers&&(invalidTab!==undefined||hint.kind==='uncertain'||hint.kind==='activate'||hint.kind==='focus')){
           const snap=await this.read(),f=snap.state.features,b=f.pending;
           this.mayHaveHelpers=!!b||!!Object.keys(f.helpers).length;
@@ -593,7 +602,10 @@ export class Coordinator {
   private async dates(snap:Snapshot,at:number,end:number,extra:string[]=[]){
     const {state}=snap;
     const dates=[dateAt(at,state.zone),dateAt(end,state.zone),...extra];
-    if(state.cursor)dates.push(state.cursor.date);
+    if(state.cursor){
+      dates.push(state.cursor.date);
+      if(state.cursor.pendingAudioSince!==undefined)dates.push(dateAt(state.cursor.pendingAudioSince,state.zone));
+    }
     return this.repo.days(snap,dates);
   }
   private async reconcileWithRetry(signal:Signal,recoveringBadge=false,recoveryRetry=false,fromSettle=false,fromRead=false):Promise<Activity|null>{
@@ -699,14 +711,16 @@ export class Coordinator {
     if(newSession)this.verified=null;
     if(clockCheck.jumped&&state.cursor){stop(state,days);this.verified=null;}
     const sameSessionSignal=signal.knownNonce===null||signal.knownNonce===nonce;
+    const signalIsBreak=signal.forceIdle==='locked'||signal.forceBlur===true||signal.hint.kind==='uncertain'||signal.hint.kind==='idle'||signal.hint.kind==='focus'||signal.hint.kind==='activate'||signal.hint.kind==='window'||(signal.hint.kind==='tab'&&signal.life?.event==='close');
     if(signal.life&&sameSessionSignal){
       const life=signal.life;
       const regular=!Object.values(state.features.helpers).includes(life.tab)&&await this.regularTab(life);
       signal.hint={kind:'life',event:life.event,tab:life.tab,regular};
     }
-    // Signal time is captured before storage and browser reads. Overtaken reads are discarded.
+    const skippedBeforeSample=!signalIsBreak&&signal.breakSeq!==this.breakSeq;
     let unstable=false;
-    const rawSample:Sample|null=signal.forceIdle==='locked'?{candidate:null,idle:'locked',reason:'locked'}:
+    const rawSample:Sample|null=skippedBeforeSample?null:
+      signal.forceIdle==='locked'?{candidate:null,idle:'locked',reason:'locked'}:
       signal.forceBlur?{candidate:null,idle:'active',reason:'no-focus'}:await this.port.sample(state.idle).catch(err=>{
         if(err instanceof UnstableObservation)unstable=true;
         return null;
@@ -714,35 +728,73 @@ export class Coordinator {
     const validSample=!!rawSample&&(rawSample.idle==='active'||rawSample.idle==='idle'||rawSample.idle==='locked')&&
       (!rawSample.candidate||(typeof rawSample.candidate.site==='string'&&Number.isInteger(rawSample.candidate.tab)&&rawSample.candidate.tab>=0&&Number.isInteger(rawSample.candidate.window)&&rawSample.candidate.window>=0&&typeof rawSample.candidate.sound==='boolean'));
     const sample=validSample?rawSample:null;
-    const {now:end}=await this.checkedNow(state);
+    const end=skippedBeforeSample?now:(await this.checkedNow(state)).now;
     const priorPending=state.features.pending;
     if(signal.fence!==this.fence||this.blocked||!await this.port.permit())return null;
-    const raced=signal.sequence!==this.sequence||signal.breakSeq!==this.breakSeq||!sample||sample.reason==='checking'||signal.hint.kind==='uncertain'||end-signal.at>2000||end<signal.at;
+    const uncertainObs=!skippedBeforeSample&&(!sample||sample.reason==='checking'||signal.hint.kind==='uncertain'||end-signal.at>2000||end<signal.at);
+    const breakOvertaken=signal.breakSeq!==this.breakSeq;
+    const seqOvertaken=signal.sequence!==this.sequence;
+    const latest=!breakOvertaken&&!seqOvertaken;
+    const raced=uncertainObs||!latest;
     let activity=this.activity;
     const obsolete=signal.at<(state.cursor?.end??0);
+    let committedEnd=end;
     if(obsolete){
       if(recoveringBadge)activity='checking';
       if(sameSessionSignal&&end-signal.at<=180000)count(state,days,{at:signal.at,end:signal.at,candidate:null,idle:'locked',hint:signal.hint,nonce});
-    }else if(raced){
+    }else if(uncertainObs){
       if(sameSessionSignal&&signal.hint.kind==='life'&&signal.hint.regular){
         // Anonymous lifecycle counts remain independent of the failed foreground read.
         count(state,days,{at:signal.at,end:signal.at,candidate:null,idle:'locked',hint:signal.hint,nonce});
       }
       observe(state,days,{at:Math.max(signal.at,state.cursor?.end??0),end,candidate:null,idle:'locked',hint:{kind:'uncertain'},nonce});
       activity='checking';
-    }else{
-      const endDate=dateAt(end,state.zone);
-      if(!days[endDate]&&state.refs[endDate])Object.assign(days,await this.repo.days(snap,[endDate]));
-      observe(state,days,{at:signal.at,end,candidate:sample.candidate,idle:sample.idle,hint:signal.hint,nonce});
-      activity=sample.idle==='locked'?'locked':sample.candidate===null?sample.reason:
-        state.exclusions.includes(sample.candidate.site)?'excluded':
-        state.cursor?.mode==='active'?'active':state.cursor?.mode==='audio'?'audio':
-        sample.idle==='idle'?'idle':'checking';
+    }else if(breakOvertaken){
+      if(sameSessionSignal&&signal.hint.kind==='life'&&signal.hint.regular){
+        count(state,days,{at:signal.at,end:signal.at,candidate:null,idle:'locked',hint:signal.hint,nonce});
+      }
+      // Non-break signals overtaken by a queued break leave the cursor intact for the break signal to close cleanly.
+      // Break signals themselves still break continuity at signal.at so later resumes cannot bridge past them.
+      if(signalIsBreak){
+        committedEnd=signal.at;
+        const oldCandidate=state.cursor?.candidate??null;
+        const sameForeground=signal.life?.event==='close'&&!!oldCandidate&&!!sample?.candidate&&
+          oldCandidate.tab===sample.candidate.tab&&oldCandidate.window===sample.candidate.window&&oldCandidate.site===sample.candidate.site&&oldCandidate.tab!==signal.life.tab;
+        if(signal.forceIdle==='locked'||signal.forceBlur){
+          observe(state,days,{at:signal.at,end:signal.at,candidate:null,idle:signal.forceIdle==='locked'?'locked':'active',hint:signal.hint,nonce});
+        }else if(sameForeground&&sample?.candidate){
+          observe(state,days,{at:signal.at,end:signal.at,candidate:sample.candidate,idle:sample.idle,hint:signal.hint,nonce});
+        }else if(state.cursor&&oldCandidate&&(signal.hint.kind==='focus'||signal.hint.kind==='window'&&signal.hint.window===oldCandidate.window||
+          signal.hint.kind==='activate'&&signal.hint.window===oldCandidate.window&&(signal.hint.tab===undefined||signal.hint.tab!==oldCandidate.tab))){
+          observe(state,days,{at:signal.at,end:signal.at,candidate:null,idle:'active',hint:signal.hint,nonce});
+        }else{
+          observe(state,days,{at:Math.max(signal.at,state.cursor?.end??0),end:signal.at,candidate:null,idle:'locked',hint:{kind:'uncertain'},nonce});
+        }
+      }
+    }else if(sample){
+      const observeEnd=latest?end:signal.at;
+      committedEnd=observeEnd;
+      const old=state.cursor;
+      // If a trailing tab navigation event is already queued behind a non-break update whose
+      // sample saw an unexplained shift, defer cursor closure to the queued signal.
+      if(!latest&&old&&!verifiedInterval(old,sample.candidate,{at:signal.at,end:observeEnd,idle:sample.idle,hint:signal.hint})){
+        if(sameSessionSignal&&signal.hint.kind==='life'&&signal.hint.regular){
+          count(state,days,{at:signal.at,end:signal.at,candidate:null,idle:'locked',hint:signal.hint,nonce});
+        }
+      }else{
+        const endDate=dateAt(observeEnd,state.zone);
+        if(!days[endDate]&&state.refs[endDate])Object.assign(days,await this.repo.days(snap,[endDate]));
+        observe(state,days,{at:signal.at,end:observeEnd,candidate:sample.candidate,idle:sample.idle,hint:signal.hint,nonce});
+        activity=sample.idle==='locked'?'locked':sample.candidate===null?sample.reason:
+          state.exclusions.includes(sample.candidate.site)?'excluded':
+          state.cursor?.mode==='active'?'active':state.cursor?.mode==='audio'?'audio':
+          sample.idle==='idle'?'idle':'checking';
+      }
     }
     if(signal.fence!==this.fence||this.blocked)return null;
-    if(!raced&&!obsolete&&!unstable&&sample?.candidate&&state.status==='on'&&state.cursor?.end===end&&state.cursor.candidate){
+    if(latest&&!uncertainObs&&!obsolete&&!unstable&&sample?.candidate&&state.status==='on'&&state.cursor?.end===end&&state.cursor.candidate){
       this.verified={tab:state.cursor.candidate.tab,window:state.cursor.candidate.window,nonce:state.nonce,fence:signal.fence};
-    }else{
+    }else if(!(!latest&&!uncertainObs&&!obsolete&&!breakOvertaken&&this.verified?.tab===sample?.candidate?.tab)){
       this.verified=null;
     }
     for(const date of Object.keys(days))if(date<addDates(today,1-snap.state.retention))delete days[date];
@@ -753,16 +805,16 @@ export class Coordinator {
     if(newSession&&f.date===today){
       for(const [key,r] of Object.entries(f.rules))if(r.minutes&&r.mode==='Gentle'&&(days[today]?.sites[key]?.ms??0)>=r.limit)r.noticed=true;
     }
-    const active=!raced&&sample?.idle==='active'&&!!sample.candidate&&signal.sequence===this.sequence&&state.cursor?.end===end&&state.cursor.mode==='active';
+    const active=latest&&!uncertainObs&&sample?.idle==='active'&&!!sample.candidate&&state.cursor?.end===end&&state.cursor.mode==='active';
     const day=days[dateAt(end,state.zone)];
     if(active&&state.focus.session&&focusAllowsSite(state.focus.session,state.cursor!.candidate!.site))state.focus.session.lastBlockedKey=null;
     let notify=false;
     if(active)notify=arbitrate(f,day,state.cursor!.candidate,state.focus.session);
-    else if(!raced&&sample?.idle==='active'&&sample.reason==='no-site'&&!f.pending)notify=arbitrate(f,day,null,state.focus.session);
+    else if(latest&&!uncertainObs&&sample?.idle==='active'&&sample.reason==='no-site'&&!f.pending)notify=arbitrate(f,day,null,state.focus.session);
     this.prepareFocusCompletion(state,focusOutcome,newSession,activity);
     const tracking=!this.blocked&&state.status==='on'&&await this.port.permit();
     const shouldOpenFocusPopup=this.claimFocusPopup(state,activity,tracking);
-    const binding=active&&signal.sequence===this.sequence?f.pending:null;
+    const binding=active?f.pending:null;
     this.boundSource=f.pending?.source;
     this.mayHaveHelpers ||= !!f.pending;
     const committed=await this.commit(snap,days,removed,()=>signal.fence===this.fence&&!this.blocked);
@@ -773,8 +825,7 @@ export class Coordinator {
     await this.syncToolbarIndicator(state);
     if(this.badge&&!focusOwnsBadge){
       const cursor=state.cursor,candidate=cursor?.candidate;
-      const latest=signal.sequence===this.sequence;
-      const stable=latest&&!raced&&!obsolete&&cursor?.end===end;
+      const stable=latest&&!uncertainObs&&!obsolete&&cursor?.end===committedEnd;
       const show=f.badge&&stable&&candidate;
       const uncertain=activity==='checking'||activity==='no-focus';
       if(!f.badge||stable&&!uncertain)this.cancelBadgeRecovery();
@@ -802,7 +853,7 @@ export class Coordinator {
           void this.badge.update(null);
         }
         if(f.badge&&!recoveringBadge&&this.popupPorts===0&&
-          (raced||obsolete||activity==='checking'||!holding&&activity==='no-focus'&&signal.hint.kind!=='refresh'))this.recoverBadge();
+          (uncertainObs||obsolete||activity==='checking'||!holding&&activity==='no-focus'&&signal.hint.kind!=='refresh'))this.recoverBadge();
       }
     }
     const current=()=>epoch===this.targetEpoch&&signal.fence===this.fence&&!this.blocked&&dateAt(this.port.now(),state.zone)===f.date;
@@ -837,16 +888,176 @@ export class Coordinator {
       await this.reminder.openPopup(state.idle,this.canOpenPopup(signal.fence,epoch,state,()=>dateAt(this.port.now(),state.zone)===f.date)).catch(()=>{});
     }
     this.syncSoundConfirm(state,end);
-    if(!raced&&!obsolete&&!unstable&&activity!=='checking'){
+    if(latest&&!uncertainObs&&!obsolete&&!unstable&&activity!=='checking'){
       this.cancelSettle();this.settleEpisode=false;
-    }else if(signal.fence===this.fence&&!this.blocked&&!fromSettle&&!fromRead&&!(f.badge&&this.badge&&!recoveringBadge&&this.popupPorts===0)){
+    }else if((uncertainObs||unstable||activity==='checking')&&signal.fence===this.fence&&!this.blocked&&!fromSettle&&!fromRead&&!(f.badge&&this.badge&&!recoveringBadge&&this.popupPorts===0)){
       this.scheduleSettle(signal.fence);
     }
-    this.failedReads=sample||unstable?0:this.failedReads+1;
+    this.failedReads=sample||unstable||skippedBeforeSample?0:this.failedReads+1;
     if(this.failedReads>=3)throw Error('Observation failed');
     return activity;
   }
-  command(command:Command,sender?:{tab:number;window:number;document:string}):Promise<Response>{
+  private async applyNoteCommand(
+    snap:Snapshot,
+    command:Extract<Command,{kind:'reflectionSet'|'focusReflect'|'focusReflectionSet'|'siteNoteSet'}>,
+    scope:'options'|'popup',
+  ):Promise<Response>{
+    const state=snap.state;
+    if(!state.consent||this.blocked)return {ok:false,error:'invalid'};
+    const {now}=await this.checkedNow(state);
+    const today=dateAt(now,state.zone);
+    const first=addDates(today,1-state.retention);
+    const removed=await this.repo.maintain(snap,today,now);
+    const retiredFocus=retireFocusBinding(state.features,state.focus.session);
+    if(removed.length||snap.maintenanceChanged||retiredFocus)state.generation++;
+    let reportDate:string|undefined;
+    let changed=false;
+
+    if(command.kind==='reflectionSet'){
+      const normalized=normalizeMultiline(command.text,DAILY_REFLECTION_MAX);
+      if(normalized===undefined||command.date<first||command.date>today)return {ok:false,error:'invalid'};
+      reportDate=command.date;
+      const existing=await this.repo.reflection(snap,command.date);
+      if(normalized===null){
+        if(existing&&existing.text!==null){
+          const updated:DailyReflectionRecord|null=existing.focus.length?{...existing,text:null}:null;
+          snap.pendingReflections={[command.date]:updated};
+          changed=true;
+        }
+      }else if(existing?.text!==normalized){
+        const updated:DailyReflectionRecord=existing?{...existing,text:normalized}:{version:1,date:command.date,text:normalized,focus:[]};
+        snap.pendingReflections={[command.date]:updated};
+        changed=true;
+      }
+    }else if(command.kind==='focusReflect'){
+      const normalized=normalizeMultiline(command.text,FOCUS_REFLECTION_MAX);
+      if(normalized===undefined)return {ok:false,error:'invalid'};
+      const slip=state.focus.slip;
+      if(!slip||slip.id!==command.slipId)return {ok:false,error:'stale'};
+      const targetDate=dateAt(slip.finishedAt,state.zone);
+      if(targetDate<first||targetDate>today)return {ok:false,error:'stale'};
+      reportDate=targetDate;
+      const existing=await this.repo.reflection(snap,targetDate);
+      if(normalized===null){
+        if(slip.reflection!==null||existing?.focus.some(e=>e.id===slip.id)){
+          slip.reflection=null;
+          if(existing){
+            const focus=existing.focus.filter(e=>e.id!==slip.id);
+            const updated:DailyReflectionRecord|null=existing.text!==null||focus.length?{...existing,focus}:null;
+            snap.pendingReflections={[targetDate]:updated};
+          }
+          changed=true;
+        }
+      }else{
+        const entry:FocusReflectionEntry={
+          id:slip.id,finishedAt:slip.finishedAt,mode:slip.mode,plannedMs:slip.plannedMs,
+          elapsedMs:slip.elapsedMs,intention:slip.intention,reflection:normalized,
+        };
+        const focus=existing?[...existing.focus]:[];
+        const idx=focus.findIndex(e=>e.id===slip.id);
+        if(idx>=0)focus[idx]=entry;
+        else{
+          if(focus.length>=FOCUS_REFLECTIONS_PER_DAY_MAX)return {ok:false,error:'limit'};
+          focus.push(entry);
+        }
+        focus.sort((a,b)=>a.finishedAt-b.finishedAt||(a.id<b.id?-1:a.id>b.id?1:0));
+        slip.reflection=normalized;
+        snap.pendingReflections={[targetDate]:{version:1,date:targetDate,text:existing?.text??null,focus}};
+        changed=true;
+      }
+    }else if(command.kind==='focusReflectionSet'){
+      const normalized=normalizeMultiline(command.text,FOCUS_REFLECTION_MAX);
+      if(normalized===undefined)return {ok:false,error:'invalid'};
+      if(command.date<first||command.date>today)return {ok:false,error:'stale'};
+      reportDate=command.date;
+      const existing=await this.repo.reflection(snap,command.date);
+      const idx=existing?.focus.findIndex(e=>e.id===command.id)??-1;
+      if(!existing||idx<0)return {ok:false,error:'stale'};
+      const focus=[...existing.focus];
+      if(normalized===null){
+        focus.splice(idx,1);
+        if(state.focus.slip?.id===command.id)state.focus.slip.reflection=null;
+        const updated:DailyReflectionRecord|null=existing.text!==null||focus.length?{...existing,focus}:null;
+        snap.pendingReflections={[command.date]:updated};
+        changed=true;
+      }else{
+        focus[idx]={...focus[idx]!,reflection:normalized};
+        if(state.focus.slip?.id===command.id)state.focus.slip.reflection=normalized;
+        snap.pendingReflections={[command.date]:{...existing,focus}};
+        changed=true;
+      }
+    }else{
+      const key=exclusionKey(command.key);
+      if(!key||key!==command.key||state.exclusions.includes(key))return {ok:false,error:'invalid'};
+      const normalized=normalizeSingleLine(command.text,SITE_NOTE_MAX);
+      if(normalized===undefined)return {ok:false,error:'invalid'};
+      const existing=await this.repo.siteNotes(snap);
+      const notes=existing?{...existing.notes}:{};
+      if(normalized===null){
+        if(Object.hasOwn(notes,key)){
+          delete notes[key];
+          snap.pendingSiteNotes=Object.keys(notes).length?{version:1,notes}:null;
+          changed=true;
+        }
+      }else if(notes[key]!==normalized){
+        if(!Object.hasOwn(notes,key)&&Object.keys(notes).length>=SITE_NOTES_MAX)return {ok:false,error:'limit'};
+        notes[key]=normalized;
+        snap.pendingSiteNotes={version:1,notes};
+        changed=true;
+      }
+    }
+
+    if(!changed&&!removed.length&&!snap.maintenanceChanged&&!retiredFocus&&!Object.keys(snap.pending??{}).length){
+      return {ok:true,report:await this.report(reportDate,false,scope)};
+    }
+    this.boundSource=state.features.pending?.source;
+    await this.commit(snap,{},removed);
+    if(retiredFocus)this.guard?.changed();
+    await this.port.alarms(state.status==='on'&&!this.blocked&&await this.port.permit(),this.retained(state,snap));
+    this.port.invalidate();
+    return {ok:true,report:await this.report(reportDate,false,scope)};
+  }
+  private async handleNoteCommand(
+    command:Extract<Command,{kind:'reflectionSet'|'focusReflect'|'focusReflectionSet'|'siteNoteSet'}>,
+    scope:'options'|'popup',
+  ):Promise<Response>{
+    const run=async()=>this.applyNoteCommand(await this.read(false),command,scope);
+    try{
+      return await run();
+    }catch(error){
+      if(error instanceof ClockRollback){
+        await this.handleFailure(error);
+        return {ok:false,error:'clock'};
+      }
+      if(error instanceof StaleRevision)return {ok:false,error:'stale'};
+      if(error instanceof DOMException&&error.name==='QuotaExceededError'){
+        try{
+          const pruneSnap=await this.read(true);
+          const {now}=await this.checkedNow(pruneSnap.state);
+          const today=dateAt(now,pruneSnap.state.zone);
+          const removed=await this.repo.maintain(pruneSnap,today,now);
+          const retiredFocus=retireFocusBinding(pruneSnap.state.features,pruneSnap.state.focus.session);
+          if(removed.length||pruneSnap.maintenanceChanged||retiredFocus||Object.keys(pruneSnap.pending??{}).length){
+            if(removed.length||pruneSnap.maintenanceChanged||retiredFocus)pruneSnap.state.generation++;
+            this.boundSource=pruneSnap.state.features.pending?.source;
+            await this.commit(pruneSnap,{},removed);
+            if(retiredFocus)this.guard?.changed();
+            return await run();
+          }
+          return {ok:false,error:'quota'};
+        }catch(retryError){
+          if(retryError instanceof ClockRollback){await this.handleFailure(retryError);return {ok:false,error:'clock'};}
+          if(retryError instanceof StaleRevision)return {ok:false,error:'stale'};
+          if(retryError instanceof DOMException&&retryError.name==='QuotaExceededError')return {ok:false,error:'quota'};
+          await this.handleFailure(retryError);
+          return {ok:false,error:'interrupted'};
+        }
+      }
+      await this.handleFailure(error);
+      return {ok:false,error:'interrupted'};
+    }
+  }
+  command(command:Command,sender?:{tab:number;window:number;document:string},scope:'options'|'popup'='popup'):Promise<Response>{
     if(command.kind==='popupClosed'){this.popupClosed(false);return Promise.resolve({ok:true});}
     const epoch=this.targetEpoch;
     const stops=command.kind==='pause'||command.kind==='reset';
@@ -875,7 +1086,10 @@ export class Coordinator {
           await this.clearReminder(true);
           await this.reminder?.revoke();
           this.blocked=false;this.port.invalidate();
-          return {ok:true,report:await this.report()};
+          return {ok:true,report:await this.report(undefined,false,scope)};
+        }
+        if(command.kind==='reflectionSet'||command.kind==='focusReflect'||command.kind==='focusReflectionSet'||command.kind==='siteNoteSet'){
+          return await this.handleNoteCommand(command,scope);
         }
         if(command.kind==='reminder'){
           if(!this.reminder)return {ok:false,error:'reminder-failed'};
@@ -892,7 +1106,7 @@ export class Coordinator {
           if(command.enabled)await this.syncReminder(state,state.status==='on'&&!this.blocked&&await this.port.permit());
           else await this.clearReminder(true);
           this.port.invalidate();
-          return {ok:true,report:await this.report()};
+          return {ok:true,report:await this.report(undefined,false,scope)};
         }
         if(command.kind==='open'){
           const page=command.page;
@@ -922,7 +1136,7 @@ export class Coordinator {
           // The prior uncertain interval stays discarded; this never replays it.
           if((activity==='checking'||activity==='no-focus')&&signal.fence===this.fence)
             await this.reconcileWithRetry(this.capture({kind:'refresh'}),false,false,true,true);
-          return {ok:true,report:await this.report(command.date,command.week)};
+          return {ok:true,report:await this.report(command.date,command.week,scope)};
         }
         if(command.kind==='export'){
           const report=await this.report(command.date,command.week);
@@ -957,9 +1171,11 @@ export class Coordinator {
         if(clockSafe)rollover(f,today);
         if(command.kind==='sites'){
           if(!state.consent||this.blocked||command.key&&state.exclusions.includes(command.key))return {ok:false,error:'invalid'};
-          const sites=(command.key?[command.key]:Object.keys(f.rules).sort()).map(key=>{
+          const notesRec=state.hasSiteNotes?await this.repo.siteNotes(snap):null;
+          const keys=command.key?[command.key]:[...new Set([...Object.keys(f.rules),...Object.keys(notesRec?.notes??{})])].sort();
+          const sites=keys.map(key=>{
             const r=f.rules[key];
-            return {key,minutes:r?.minutes??0,ask:r?.ask??false,mode:r?.mode??'Gentle',limit:r?.limit??0,used:day?.sites[key]?.ms??0};
+            return {key,minutes:r?.minutes??0,ask:r?.ask??false,mode:r?.mode??'Gentle',limit:r?.limit??0,used:day?.sites[key]?.ms??0,note:notesRec?.notes[key]??null};
           });
           return {ok:true,directory:{date:today,generation:state.generation,partial:!day||day.partial,sites}};
         }
@@ -1052,7 +1268,7 @@ export class Coordinator {
             await this.reminder?.gentle?.(false);
             await this.reminder?.revoke();
           }
-          this.port.invalidate();return {ok:true,report:await this.report()};
+          this.port.invalidate();return {ok:true,report:await this.report(undefined,false,scope)};
         }
         if(command.kind==='pause'){
           const first=await latch;clearVisits(f);f.reminderPending=null;await this.cancelEffects();
@@ -1128,7 +1344,7 @@ export class Coordinator {
             this.port.invalidate();
           }
           if(command.kind==='focusViewed')return {ok:true};
-          return {ok:true,report:await this.report()};
+          return {ok:true,report:await this.report(undefined,false,scope)};
         }else if(command.kind==='valuationRead'){
           if(!state.consent)return {ok:false,error:'invalid'};
           return {ok:true,valuation:state.valuation};
@@ -1137,7 +1353,7 @@ export class Coordinator {
           state.valuation=command.config;state.generation++;
           await this.commit(snap,days,removed);
           this.port.invalidate();
-          return {ok:true,valuation:state.valuation,report:await this.report()};
+          return {ok:true,valuation:state.valuation,report:await this.report(undefined,false,scope)};
         }else if(command.kind==='focusStart'||command.kind==='focusPause'||command.kind==='focusResume'||command.kind==='focusFinish'||command.kind==='focusCancel'||command.kind==='focusBreak'||command.kind==='focusDismiss'||command.kind==='focusPreferences'){
           if(!state.consent)return {ok:false,error:'invalid'};
           reconcileFocus(state.focus,now,state.zone);
@@ -1147,7 +1363,7 @@ export class Coordinator {
               if(normalized.some(k=>!k||state.exclusions.includes(k)))return {ok:false,error:'invalid'};
               const list=[...new Set(normalized as string[])];
               if(command.policy!=='timer'&&!list.length)return {ok:false,error:'invalid'};
-              if(!startFocus(state.focus,{focusMinutes:command.focusMinutes,breakMinutes:command.breakMinutes,policy:command.policy,list},now,state.zone,state.status==='on'&&!this.blocked&&await this.port.permit()))
+              if(!startFocus(state.focus,{focusMinutes:command.focusMinutes,breakMinutes:command.breakMinutes,policy:command.policy,list,intention:command.intention},now,state.zone,state.status==='on'&&!this.blocked&&await this.port.permit()))
                 return {ok:false,error:'invalid'};
               state.generation++;
             }
@@ -1192,7 +1408,7 @@ export class Coordinator {
             if(command.date!==today||command.generation!==state.generation||state.exclusions.includes(key)||
               !old&&Object.keys(f.rules).length>=500||minutes&&!confirm&&(minutes!==old?.minutes||mode!==old.mode)&&(day?.sites[key]?.ms??0)>=minutes*MINUTE)return {ok:false,error:'stale'};
             this.guardFailures=0;
-            if(old&&old.minutes===minutes&&old.mode===mode&&old.ask===command.ask)return {ok:true,report:await this.report()};
+            if(old&&old.minutes===minutes&&old.mode===mode&&old.ask===command.ask)return {ok:true,report:await this.report(undefined,false,scope)};
             edit(f,key,command,today,day);
             stop(state,days);
           }else if(command.kind==='badgePreference'){
@@ -1215,6 +1431,9 @@ export class Coordinator {
             const id=state.refs[command.date];
             if(id)removed.push(id);
             delete state.refs[command.date];delete days[command.date];
+            const reflectionId=state.reflectionRefs[command.date];
+            if(reflectionId)removed.push(reflectionId);
+            delete state.reflectionRefs[command.date];
             if(snap.recovery?.date===command.date){delete snap.recovery;removed.push('recovery');}
             const summaryId=state.summaryRefs[command.date];if(summaryId)removed.push(summaryId);
             delete state.summaryRefs[command.date];if(snap.pending)delete snap.pending[command.date];
@@ -1230,6 +1449,13 @@ export class Coordinator {
                 edit(f,key,{minutes:0,ask:false,mode:'Gentle'},today,day);
                 excludeFromFocus(state.focus,key);
                 if(f.pending?.key===key){f.pending=null;}
+                if(state.hasSiteNotes){
+                  const notesRec=await this.repo.siteNotes(snap);
+                  if(notesRec&&Object.hasOwn(notesRec.notes,key)){
+                    delete notesRec.notes[key];
+                    snap.pendingSiteNotes=Object.keys(notesRec.notes).length?notesRec:null;
+                  }
+                }
                 state.exclusions=[...new Set([...state.exclusions,key])];
               }else state.exclusions=state.exclusions.filter(k=>k!==key);
             }else if(command.kind==='estimate'){
@@ -1255,7 +1481,7 @@ export class Coordinator {
           }
         }
         this.port.invalidate();
-        return {ok:true,report:await this.report()};
+        return {ok:true,report:await this.report(undefined,false,scope)};
       }catch(error){
         if(command.kind==='reminder'&&!(error instanceof ClockRollback)){this.reminderProblem=true;await this.clearReminder(true);return {ok:false,error:'reminder-failed'};}
         await this.handleFailure(error);
@@ -1263,7 +1489,7 @@ export class Coordinator {
       }
     });
   }
-  private async report(requested?:string,week=false):Promise<Report>{
+  private async report(requested?:string,week=false,scope:'options'|'popup'='popup'):Promise<Report>{
     const snap=await this.read(true),s=snap.state;
     const {now}=await this.checkedNow(s);
     const today=dateAt(now,s.zone), date=requested??today;
@@ -1278,25 +1504,31 @@ export class Coordinator {
     }
     const permit=await this.port.permit();
     if(this.blocked||s.status==='on'&&!permit)throw Error('Tracking interrupted');
+    const isOptions=scope==='options';
     const start=week?addDates(date,-((new Date(date+'T00:00:00Z').getUTCDay()+6)%7)):date;
     const current=Array.from({length:week?7:1},(_,i)=>addDates(start,i));
     const previous=current.map(d=>addDates(d,week?-7:-1));
     const recapStart=addDates(today,-((new Date(today+'T00:00:00Z').getUTCDay()+6)%7)-7);
     const recapDates=Array.from({length:7},(_,i)=>addDates(recapStart,i));
     const day=await this.repo.days(snap,[...current,...previous,date,addDates(date,-1),...recapDates]);
+    const reflectionRec=isOptions&&!week&&s.reflectionRefs[date]?await this.repo.reflection(snap,date):null;
     await this.checkedNow(s);
     const d=day[date]??null,y=day[addDates(date,-1)];
     const foreground=s.status==='on'&&s.cursor?.date===today&&s.cursor.mode!=='none'?s.cursor.candidate?.site:undefined;
     const currentRule=foreground&&s.features.date===today?s.features.rules[foreground]:undefined;
-    const focusSession=s.focus.session?(()=>{const {list,...rest}=s.focus.session;return {...rest,listCount:list.length};})():null;
-    const focus:FocusReport={badge:s.focus.badge,sound:s.focus.sound,autoOpen:s.focus.autoOpen,session:focusSession,slip:s.focus.slip,completion:s.focus.completion};
+    const focusSession=s.focus.session?(()=>{const {list,...rest}=s.focus.session;return {...rest,intention:isOptions?rest.intention:null,listCount:list.length};})():null;
+    const focusSlip=s.focus.slip?(isOptions?s.focus.slip:{...s.focus.slip,intention:null,reflection:null}):null;
+    const focus:FocusReport={badge:s.focus.badge,sound:s.focus.sound,autoOpen:s.focus.autoOpen,session:focusSession,slip:focusSlip,completion:s.focus.completion};
     const focusDates=[...new Set([...(s.focus.session?.dates??[]),...(s.focus.slip?.dates??[]),...(s.focus.completion?.dates??[])])].sort().reverse();
+    const reflectionDates=isOptions?Object.keys(s.reflectionRefs).sort().reverse():[];
     return {workerProtocol:REPORT_PROTOCOL,status:s.status,zone:s.zone,idle:s.idle,audio:s.audio,exclusions:s.exclusions,
       today,dates:[...new Set([...Object.keys(s.refs),...(snap.recovery?[snap.recovery.date]:[])])].sort().reverse(),focusDates,recovery:snap.recovery??null,day:d,retention:s.retention,archiveStart:s.archiveStart,archiveDates:Object.keys(s.summaryRefs).sort().reverse(),theme:s.theme,voice:s.voice,siteHumor:s.siteHumor,periodDays:current.flatMap(d=>day[d]?[day[d]]:[]),previousDays:previous.flatMap(d=>day[d]?[day[d]]:[]),cutoff:quarterAt(now,s.zone),recapReady:recapDates.filter(d=>day[d]&&total(day[d]!)>0).length>=3,revision:snap.revision,generation:s.generation,
       comparison:d&&y?compare(d,y,date===today?quarterAt(now,s.zone):96,s.zone):null,
       alerts:s.features.alerts,badge:s.features.badge,gentle:hasGentle(s.features),guardProblem:this.guardFailures>=3,
       reachedSite:foreground&&currentRule?.mode==='Gentle'&&currentRule.noticed?foreground:null,
       reminderEnabled:s.reminder.enabled,reminderMinute:s.reminder.minute,reminderAvailable:s.reminder.enabled&&!this.reminderProblem,reminderPending:s.status==='on'?s.features.reminderPending:null,
-      focus,valuationEnabled:s.valuation!==null,activity:s.status==='on'?this.activity:null};
+      focus,valuationEnabled:s.valuation!==null,
+      reflection:reflectionRec?.text??null,focusReflections:reflectionRec?.focus??[],reflectionDates,
+      activity:s.status==='on'?this.activity:null};
   }
 }

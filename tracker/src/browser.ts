@@ -175,7 +175,9 @@ export class Chromium implements BrowserPort {
     const secondWindow=await this.focus();
     const second=secondWindow===windowId?await this.candidate(windowId):null;
     const secondIdle=await chrome.idle.queryState(idle);
-    if(secondWindow!==windowId||JSON.stringify(candidate)!==JSON.stringify(second)||state!==secondIdle)throw new UnstableObservation('Unstable observation');
-    return {...candidate,idle:state};
+    const sameOwner=secondWindow===windowId&&state===secondIdle&&candidate.reason===second?.reason&&
+      candidate.candidate?.site===second?.candidate?.site&&candidate.candidate?.tab===second?.candidate?.tab&&candidate.candidate?.window===second?.candidate?.window;
+    if(!sameOwner)throw new UnstableObservation('Unstable observation');
+    return {...(second??candidate),idle:state};
   }
 }

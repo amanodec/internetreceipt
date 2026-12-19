@@ -22,7 +22,7 @@ export function badgeText(ms:number){
 
 export function badgeEstimate(frame:BadgeFrame,sample:Sample,at:number,end:number){
   const {cursor,zone,used}=frame;
-  if(!sample.candidate||sample.idle==='locked'||end<at||dateAt(at,zone)!==cursor.date||dateAt(end,zone)!==cursor.date||
+  if(!sample.candidate||sample.idle==='locked'||cursor.mode==='active'&&sample.idle!=='active'||end<at||dateAt(at,zone)!==cursor.date||dateAt(end,zone)!==cursor.date||
     !verifiedInterval(cursor,sample.candidate,{at,end,idle:sample.idle,hint:{kind:'refresh'}}))return null;
   return used+(cursor.mode==='none'?0:at-cursor.end);
 }

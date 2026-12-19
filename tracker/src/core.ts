@@ -24,7 +24,7 @@ type Mode = 'active' | 'audio' | 'none';
 export type Cursor = {
   end:number; candidate:Candidate | null; mode:Mode; soundSince:number | null;
   date:string; stretch:number; visited:boolean; coverageStart:number;
-  gapDate?:string; gapQuarter?:number; gapMs?:number;
+  gapDate?:string; gapQuarter?:number; gapMs?:number; pendingAudioSince?:number;
 };
 export type Day = {
   mixed?:boolean; semantics?:2; notes?:Record<string,Note>; date:string; version:number; sites:Record<string,{ms:number;visits:number}>;
@@ -39,19 +39,20 @@ export type Preferences = {retention:Retention; archiveStart:string|null; theme:
 export type ValuationCurrency = 'INR' | 'USD' | 'EUR' | 'JPY' | 'KWD';
 export type ValuationConfig = { currency: ValuationCurrency; minorRate: string };
 export type State = Preferences & {
-  schema:5; features:Features; focus:FocusState; valuation:ValuationConfig | null; rules:string; consent:0 | 1; status:'off' | 'on' | 'paused';
+  schema:6; features:Features; focus:FocusState; valuation:ValuationConfig | null; rules:string; consent:0 | 1; status:'off' | 'on' | 'paused';
   zone:string; idle:number; audio:boolean; exclusions:string[];
   version:number; generation:number; nonce:string; watermark:number;
   cursor:Cursor | null; recent:{key:string;at:number}[];
   refs:Record<string,string>; summaryRefs:Record<string,string>;
+  reflectionRefs:Record<string,string>; hasSiteNotes:boolean;
 };
 export type Days = Record<string,Day>;
 export type Observation = {
   at:number; end:number; candidate:Candidate | null; idle:Idle; hint:Hint; nonce:string;
 };
 export function initial(zone='UTC'):State {
-  return {schema:5,features:defaults(),focus:initialFocus(),valuation:null,reminder:{enabled:false,minute:1320,lastDate:null},retention:90,archiveStart:null,theme:'system',voice:'funny',siteHumor:true,summaryRefs:{},rules:RULES,consent:0,status:'off',zone,idle:180,audio:true,
-    exclusions:[],version:1,generation:0,nonce:'',watermark:0,cursor:null,recent:[],refs:{}};
+  return {schema:6,features:defaults(),focus:initialFocus(),valuation:null,reminder:{enabled:false,minute:1320,lastDate:null},retention:90,archiveStart:null,theme:'system',voice:'funny',siteHumor:true,summaryRefs:{},rules:RULES,consent:0,status:'off',zone,idle:180,audio:true,
+    exclusions:[],version:1,generation:0,nonce:'',watermark:0,cursor:null,recent:[],refs:{},reflectionRefs:{},hasSiteNotes:false};
 }
 export function newDay(date:string,version:number):Day {
   return {date,version,semantics:COMPARISON_SEMANTICS,mixed:false,sites:{},buckets:Array(96).fill(0),coverage:Array(96).fill(false),
@@ -117,6 +118,9 @@ export function prune(state:State,today:string,now=Date.parse(today+'T12:00:00Z'
   for(const [date,id] of Object.entries(state.refs)) if(date<first){
     deleted.push(id); delete state.refs[date];
     if(state.features.reminderPending===date)state.features.reminderPending=null;
+  }
+  for(const [date,id] of Object.entries(state.reflectionRefs)) if(date<first){
+    deleted.push(id); delete state.reflectionRefs[date];
   }
   expireFocusDates(state.focus,first,now,state.zone);
   return deleted;
@@ -191,11 +195,11 @@ export function verifiedInterval(old:Cursor|null,candidate:Candidate|null,o:Pick
   const validIdle=o.idle==='active'||o.idle==='idle'||o.idle==='locked';
   if(!old||!validIdle||gap<0||gap>MAX_GAP||o.end-o.at>2000||o.end<o.at||o.hint.kind==='uncertain') return false;
   if(!matching && !explainsOwner(o.hint,old.candidate,candidate,o.idle)) return false;
-  if(old.mode==='active' && o.idle!=='active' && o.hint.kind!=='idle') return false;
+  if(old.mode==='active' && o.idle==='locked' && o.hint.kind!=='idle') return false;
   if(old.mode==='audio' && !(candidate?.sound && matching)){
     if(matching){
       if(o.idle!=='active' && !(o.hint.kind==='tab'&&o.hint.tab===old.candidate!.tab&&!!o.hint.sound) && !(o.idle==='locked'&&o.hint.kind==='idle')) return false;
-      if(o.idle==='active' && o.hint.kind!=='idle' && !(o.hint.kind==='tab'&&o.hint.tab===old.candidate!.tab&&!!o.hint.sound)) return false;
+      if(o.idle==='active' && o.hint.kind!=='idle' && !(o.hint.kind==='tab'&&o.hint.tab===old.candidate!.tab&&(!!o.hint.sound||!!o.hint.nav))) return false;
     }
   }
   return true;
@@ -230,6 +234,9 @@ export function observe(state:State,days:Days,o:Observation){
   const gap=old?o.at-old.end:0;
   const oldMode=old?.mode;
   const verified=verifiedInterval(old,candidate,o);
+  const oldAudioConfirm=verified&&old.mode==='none'&&matching&&!!old.candidate?.sound&&!!candidate?.sound&&
+    old.soundSince!==null&&state.audio&&o.idle!=='locked'&&o.end-old.soundSince>=5000;
+  const creditMode:Mode=old?.mode==='none'?(oldAudioConfirm?'audio':'none'):(old?.mode??'none');
   let stretch=verified?old.stretch:0;
   let visited=verified&&old.visited;
   let date=old?.date??dateAt(o.end,state.zone);
@@ -238,6 +245,21 @@ export function observe(state:State,days:Days,o:Observation){
   let gQuarter=verified?(old.gapQuarter??quarterAt(old.end,state.zone)):quarterAt(o.end,state.zone);
   let gMs=verified?(old.gapMs??0):0;
   if(old&&!verified){partial(state,days,o.at);if(oldMode!=='none')markFocusPartialOnRecovery(state.focus);}
+  if(oldAudioConfirm&&old.pendingAudioSince!==undefined&&old.pendingAudioSince<old.end&&old.candidate){
+    let pDate=dateAt(old.pendingAudioSince,state.zone);
+    for(const slice of split(old.pendingAudioSince,old.end,state.zone)){
+      if(slice.date!==pDate){pDate=slice.date;stretch=0;visited=false;}
+      const day=dayFor(state,days,slice.date);
+      const item=day.sites[old.candidate.site]??(day.sites[old.candidate.site]={ms:0,visits:0});
+      if(!visited){item.visits++;visited=true;}
+      item.ms+=slice.ms; day.buckets[slice.quarter]=(day.buckets[slice.quarter]??0)+slice.ms;
+      credit(state.features,day,{start:slice.start,end:slice.end,date:slice.date,key:old.candidate.site,audio:true});
+      creditFocusSlice(state.focus,{start:slice.start,end:slice.end,audio:true});
+      day.audio+=slice.ms;
+      stretch+=slice.ms;day.longest=Math.max(day.longest,stretch);
+    }
+    if(date!==pDate){stretch=0;visited=false;}
+  }
   if(verified&&gap>0){
     for(const slice of split(old.end,o.at,state.zone)){
       if(slice.date!==date){date=slice.date;stretch=0;visited=false;}
@@ -250,13 +272,13 @@ export function observe(state:State,days:Days,o:Observation){
         if(qGap<=QUARTER_GAP_TOLERANCE)day.coverage[slice.quarter]=true;
         else day.partial=true;
       }
-      if(old.mode==='none'||!old.candidate) continue;
+      if(creditMode==='none'||!old.candidate) continue;
       const item=day.sites[old.candidate.site]??(day.sites[old.candidate.site]={ms:0,visits:0});
       if(!visited){item.visits++;visited=true;}
       item.ms+=slice.ms; day.buckets[slice.quarter]=(day.buckets[slice.quarter]??0)+slice.ms;
-      credit(state.features,day,{start:slice.start,end:slice.end,date,key:old.candidate.site,audio:old.mode==='audio'});
-      creditFocusSlice(state.focus,{start:slice.start,end:slice.end,audio:old.mode==='audio'});
-      if(old.mode==='audio')day.audio+=slice.ms;
+      credit(state.features,day,{start:slice.start,end:slice.end,date,key:old.candidate.site,audio:creditMode==='audio'});
+      creditFocusSlice(state.focus,{start:slice.start,end:slice.end,audio:creditMode==='audio'});
+      if(creditMode==='audio')day.audio+=slice.ms;
       stretch+=slice.ms;day.longest=Math.max(day.longest,stretch);
     }
   }
@@ -274,10 +296,13 @@ export function observe(state:State,days:Days,o:Observation){
       }
     }
   }
-  const continuity=verified&&old.mode!=='none'&&candidate!==null;
+  const continuity=verified&&creditMode!=='none'&&candidate!==null;
   const soundSince=candidate?.sound?(verified&&matching&&old.soundSince!==null?old.soundSince:o.end):null;
   const mode:Mode=!candidate?'none':o.idle==='active'?'active':
     state.audio&&soundSince!==null&&o.end-soundSince>=5000?'audio':'none';
+  const pendingAudioSince=mode==='none'&&candidate?.sound&&soundSince!==null&&state.audio&&o.idle!=='locked'
+    ?(verified&&old.mode==='none'&&matching&&old.pendingAudioSince!==undefined?old.pendingAudioSince:o.end)
+    :undefined;
   const currentDate=dateAt(o.end,state.zone);
   if(currentDate!==date||!continuity||mode==='none')stretch=0;
   if(currentDate!==date||!continuity||mode==='none'||old?.candidate?.site!==candidate?.site)visited=false;
@@ -289,7 +314,7 @@ export function observe(state:State,days:Days,o:Observation){
     return;
   }
   state.cursor={end:o.end,candidate,mode,soundSince,date:currentDate,stretch,visited,
-    coverageStart,gapDate:gDate,gapQuarter:gQuarter,gapMs:gMs};
+    coverageStart,gapDate:gDate,gapQuarter:gQuarter,gapMs:gMs,...(pendingAudioSince!==undefined?{pendingAudioSince}:{})};
   const d=days[currentDate];
   if(d&&!old)d.partial=true;
   if(d)d.cutoff=Math.max(d.cutoff,o.end);

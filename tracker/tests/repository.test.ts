@@ -89,12 +89,12 @@ it('migrates encrypted schema one in place and preserves paused history',async()
   snapshot.state.status='paused';snapshot.state.consent=1;
   const day=newDay('2026-12-17',1);day.sites['example.com']={ms:1000,visits:1};day.buckets[0]=1000;day.longest=1000;
   await repo.commit(snapshot,{[day.date]:day},[]);
-  const {retention,archiveStart,summaryRefs,theme,voice,siteHumor,reminder,features,focus,valuation,...prior}=snapshot.state;
+  const {retention,archiveStart,summaryRefs,theme,voice,siteHumor,reminder,features,focus,valuation,reflectionRefs,hasSiteNotes,...prior}=snapshot.state;
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...prior,schema:1})));
   await rawEdit(name,store=>store.put({iv,bytes},'control'));
   const migrated=await repo.read();
-  expect(migrated.state).toMatchObject({schema:5,status:'paused',retention:90,archiveStart:null,summaryRefs:{},voice:'off',siteHumor:false,valuation:null,focus:{badge:true,sound:false,session:null,slip:null}});
+  expect(migrated.state).toMatchObject({schema:6,status:'paused',retention:90,archiveStart:null,summaryRefs:{},reflectionRefs:{},hasSiteNotes:false,voice:'off',siteHumor:false,valuation:null,focus:{badge:true,sound:false,session:null,slip:null}});
   expect((await repo.days(migrated,[day.date]))[day.date]).toEqual(day);
   expect((await repo.read()).revision).toBe(migrated.revision);
 });
@@ -104,12 +104,12 @@ it('migrates an encrypted schema two control with the reminder disabled and pres
   snapshot.state.status='paused';snapshot.state.consent=1;snapshot.state.generation=17;
   const day=newDay('2026-12-17',1);day.sites['example.com']={ms:1000,visits:1};day.buckets[0]=1000;
   await repo.commit(snapshot,{[day.date]:day},[]);
-  const {reminder,features,focus,valuation,...prior}=snapshot.state;
+  const {reminder,features,focus,valuation,reflectionRefs,hasSiteNotes,...prior}=snapshot.state;
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...prior,schema:2})));
   await rawEdit(name,store=>store.put({iv,bytes},'control'));
   const migrated=await repo.read();
-  expect(migrated.state).toMatchObject({schema:5,status:'paused',generation:18,reminder:{enabled:false,minute:1320,lastDate:null},valuation:null});
+  expect(migrated.state).toMatchObject({schema:6,status:'paused',generation:18,reminder:{enabled:false,minute:1320,lastDate:null},valuation:null,reflectionRefs:{},hasSiteNotes:false});
   expect((await repo.days(migrated,[day.date]))[day.date]).toEqual(day);
   expect((await repo.read()).revision).toBe(migrated.revision);
 });
@@ -119,11 +119,11 @@ it.each(['off','on','paused'] as const)('upgrades v3 %s with no new consent and 
   snap.state.status=status;snap.state.consent=status==='off'?0:1;
   snap.state.reminder={enabled:status!=='off',minute:1280,lastDate:'2026-12-16'};
   await repo.commit(snap,{},[]);
-  const {features,focus,valuation,...old}=snap.state;
+  const {features,focus,valuation,reflectionRefs,hasSiteNotes,...old}=snap.state;
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control')},snap.key,new TextEncoder().encode(JSON.stringify({...old,schema:3})));
   await rawEdit(name,store=>store.put({iv,bytes},'control'));
-  expect((await repo.read()).state).toEqual({...old,focus,valuation,schema:5,generation:1,features:{...features,legacyReminderCleanup:true,badge:status!=='off'}});
+  expect((await repo.read()).state).toEqual({...old,focus,valuation,reflectionRefs,hasSiteNotes,schema:6,generation:1,features:{...features,legacyReminderCleanup:true,badge:status!=='off'}});
 });
 
 it('refuses extra private fields, unconfigured choices and invalid used amounts',async()=>{
@@ -145,7 +145,7 @@ it.each([1,2,3] as const)('migrates feature version %s without losing existing d
   await repo.commit(snapshot,{[day.date]:day},[]);
   const {badge,reminderPending,legacyReminderCleanup,...old}=snapshot.state.features;
   const legacy={...old,version,...(version<3?{guess:true}:{}),...(version>1?{badge:false}:{})};
-  const {focus,valuation,...v4Base}=snapshot.state;
+  const {focus,valuation,reflectionRefs,hasSiteNotes,...v4Base}=snapshot.state;
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...v4Base,schema:4,features:legacy})));
   await rawEdit(name,store=>store.put({iv,bytes},'control'));
@@ -165,7 +165,7 @@ it('recovers an early feature-version-four reminder record missing the later cle
   snapshot.state.features.reminderPending=day.date;
   await repo.commit(snapshot,{[day.date]:day},[]);
   const {legacyReminderCleanup,...earlyFeatures}=snapshot.state.features;
-  const {focus,valuation,...v4Base}=snapshot.state;
+  const {focus,valuation,reflectionRefs,hasSiteNotes,...v4Base}=snapshot.state;
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...v4Base,schema:4,features:earlyFeatures})));
   await rawEdit(name,store=>store.put({iv,bytes},'control'));
@@ -186,12 +186,12 @@ it.each(['off','on','paused'] as const)('upgrades v4 %s to v5 preserving rules, 
   }
   const day=newDay('2026-12-18',1);day.sites['example.com']={ms:120000,visits:1};day.buckets[0]=120000;
   await repo.commit(snapshot,{[day.date]:day},[]);
-  const {focus,valuation,...v4State}=snapshot.state;
+  const {focus,valuation,reflectionRefs,hasSiteNotes,...v4State}=snapshot.state;
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...v4State,schema:4})));
   await rawEdit(name,store=>store.put({iv,bytes},'control'));
   const migrated=await repo.read();
-  expect(migrated.state).toMatchObject({schema:5,status,valuation:null,focus:{badge:true,sound:false,session:null,slip:null},reminder:snapshot.state.reminder});
+  expect(migrated.state).toMatchObject({schema:6,status,valuation:null,reflectionRefs:{},hasSiteNotes:false,focus:{badge:true,sound:false,session:null,slip:null},reminder:snapshot.state.reminder});
   expect(migrated.state.features.rules).toEqual(snapshot.state.features.rules);
   expect((await repo.days(migrated,[day.date]))[day.date]).toEqual(day);
 });
@@ -200,12 +200,14 @@ it('upgrades an earlier 4-key schema-5 focus state in place without losing an ac
   const name=crypto.randomUUID(),repo=new Repository(name),snapshot=await repo.read();
   snapshot.state.status='paused';snapshot.state.consent=1;
   const slipId=crypto.randomUUID();
-  const slip={id:slipId,finishedAt:1797590000000,mode:'timed' as const,plannedMs:1500000,elapsedMs:1500000,early:false,delayed:false,browsingMs:null,audioMs:null,opens:null,blocks:0,partial:false,breakMs:300000,breakUsed:false,dates:['2026-12-18']};
+  const slip={id:slipId,finishedAt:1797590000000,mode:'timed' as const,plannedMs:1500000,elapsedMs:1500000,early:false,delayed:false,browsingMs:null,audioMs:null,opens:null,blocks:0,partial:false,breakMs:300000,breakUsed:false,dates:['2026-12-18'],intention:null,reflection:null};
   snapshot.state.focus.slip=slip;
   await repo.commit(snapshot,{},[]);
   const {autoOpen,completion,...legacyFocus}=snapshot.state.focus;
+  const {intention,reflection,...legacySlip}=slip;
+  const {reflectionRefs,hasSiteNotes,...v5State}=snapshot.state;
   const iv=crypto.getRandomValues(new Uint8Array(12));
-  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...snapshot.state,focus:legacyFocus})));
+  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},snapshot.key,new TextEncoder().encode(JSON.stringify({...v5State,schema:5,focus:{...legacyFocus,slip:legacySlip}})));
   await rawEdit(name,store=>store.put({iv,bytes},'control'));
   const upgraded=await repo.read();
   expect(upgraded.state.focus).toEqual({...legacyFocus,autoOpen:true,completion:null});
