@@ -8,6 +8,7 @@ import {
   type FocusState,
 } from './focus';
 import { RULES } from './site';
+import { addDiagnosticIncident, addDiagnosticInterval, DIAGNOSTIC_DAYS, type Diagnostics, type IntervalReason, type IncidentReason } from './diagnostics';
 
 export const MAX_GAP = 90_000;
 export const QUARTER = 900_000;
@@ -44,11 +45,11 @@ export type State = Preferences & {
   version:number; generation:number; nonce:string; watermark:number;
   cursor:Cursor | null; recent:{key:string;at:number}[];
   refs:Record<string,string>; summaryRefs:Record<string,string>;
-  reflectionRefs:Record<string,string>; hasSiteNotes:boolean;
+  reflectionRefs:Record<string,string>; hasSiteNotes:boolean; diagnostics?:Diagnostics;
 };
 export type Days = Record<string,Day>;
 export type Observation = {
-  at:number; end:number; candidate:Candidate | null; idle:Idle; hint:Hint; nonce:string;
+  at:number; end:number; candidate:Candidate | null; idle:Idle; hint:Hint; nonce:string; diagnosticReason?:IntervalReason;
 };
 export function initial(zone='UTC'):State {
   return {schema:6,features:defaults(),focus:initialFocus(),valuation:null,reminder:{enabled:false,minute:1320,lastDate:null},retention:90,archiveStart:null,theme:'system',voice:'funny',siteHumor:true,summaryRefs:{},rules:RULES,consent:0,status:'off',zone,idle:180,audio:true,
@@ -147,6 +148,7 @@ function partial(state:State,days:Days,at:number){
 export function stop(state:State,days:Days){
   if(state.cursor) partial(state,days,state.cursor.end);
   state.cursor=null; state.recent=[]; state.generation++;
+  if(state.diagnostics)state.diagnostics.prior=null;
 }
 export function resetSession(state:State,days:Days,nonce:string,at?:number){
   if(state.nonce===nonce)return false;
@@ -154,6 +156,7 @@ export function resetSession(state:State,days:Days,nonce:string,at?:number){
   clearVisits(state.features);
   state.features.helpers={};
   markFocusPartialOnRecovery(state.focus);
+  if(state.diagnostics)state.diagnostics.prior=null;
   state.cursor=null;
   state.recent=[];
   state.nonce=nonce;
@@ -214,6 +217,66 @@ export function count(state:State,days:Days,o:Observation){
   state.recent.push({key,at:o.at});
   if(o.hint.event==='open'){d.opens++;countFocusOpen(state.focus,o.at,state.status==='on');}else d.closes++;
   d.cutoff=Math.max(d.cutoff,o.at);
+}
+// Only committed observation decisions contribute to diagnostics. In particular,
+// a pending sound episode is held until the reducer confirms or abandons it.
+export function diagnosticIncident(state:State,at:number,reason:IncidentReason,ms=0){
+  const d=state.diagnostics;
+  if(state.status==='on'&&d&&at>=d.since)addDiagnosticIncident(d,dateAt(at,state.zone),reason,ms);
+}
+function diagnosticInterval(state:State,start:number,end:number,reason:IntervalReason,at:number){
+  const d=state.diagnostics;
+  if(!d||state.status!=='on'||end<=Math.max(start,d.since))return;
+  start=Math.max(start,d.since);
+  const first=addDates(dateAt(at,state.zone),1-DIAGNOSTIC_DAYS);
+  if(dateAt(start,state.zone)<first)start=Math.max(start,civilBounds(first,state.zone).first);
+  if(start>=end)return;
+  // Normally both endpoints are in one reporting date. Only exceptional
+  // gaps need the bounded calendar splitter.
+  const date=dateAt(start,state.zone);
+  if(date===dateAt(end-1,state.zone)){addDiagnosticInterval(d,date,reason,end-start);return;}
+  while(start<end){
+    const date=dateAt(start,state.zone),next=Math.min(end,civilBounds(date,state.zone).next);
+    addDiagnosticInterval(d,date,reason,next-start);
+    start=next;
+  }
+}
+function diagnosticDecision(state:State,old:Cursor|null,o:Observation,candidate:Candidate|null,verified:boolean,
+  creditMode:Mode,confirmed:boolean,pendingAudioSince:number|undefined){
+  const d=state.diagnostics;
+  if(!d)return;
+  const rejection:IntervalReason=o.diagnosticReason&&o.hint.kind==='uncertain'?o.diagnosticReason:
+    old&&o.at-old.end>MAX_GAP?'GAP_EXCEEDED':o.end-o.at>2000?'SAMPLE_TIMEOUT':
+    o.hint.kind==='uncertain'?'UNSTABLE_OBSERVATION':'UNEXPLAINED_TRANSITION';
+  if(o.diagnosticReason==='UNSTABLE_OBSERVATION'&&o.hint.kind!=='uncertain')diagnosticIncident(state,o.end,'UNSTABLE_OBSERVATION');
+  if(rejection==='UNSTABLE_OBSERVATION'||rejection==='SAMPLE_TIMEOUT'||rejection==='SAMPLE_FAILED'){
+    diagnosticIncident(state,o.end,rejection);
+  }
+  const pending=old?.pendingAudioSince;
+  const carries=verified&&pending!==undefined&&pendingAudioSince===pending&&!confirmed;
+  const failedAudio:IntervalReason=!verified?rejection:
+    old?.soundSince!==null&&old?.soundSince!==undefined&&o.at-old.soundSince>=5000?'AUDIO_UNCONFIRMED':'AUDIO_NOT_SUSTAINED';
+  if(old){
+    if(pending!==undefined&&!carries){
+      const reason=confirmed?'SOUND_ONLY':failedAudio;
+      diagnosticInterval(state,pending,old.end,reason,o.end);
+      if(!confirmed&&o.end>=d.since)diagnosticIncident(state,o.end,'AUDIO_QUALIFICATION_FAILED');
+    }
+    if(!carries){
+      const reason:IntervalReason=!verified?rejection:creditMode==='active'?'ACTIVE':creditMode==='audio'?'SOUND_ONLY':
+        pending!==undefined?failedAudio:d.prior??'NO_ANCHOR';
+      diagnosticInterval(state,old.end,o.at,reason,o.end);
+    }
+  }
+  if(confirmed&&old){
+    const recovered=Math.max(0,o.at-Math.max(pending??old.end,d.since));
+    diagnosticIncident(state,o.end,'AUDIO_CONFIRMED',recovered);
+  }
+  if(!carries)diagnosticInterval(state,o.at,o.end,'OBSERVATION_LATENCY',o.end);
+  d.prior=o.hint.kind==='uncertain'?null:o.idle==='locked'?'LOCKED':
+    o.candidate&&state.exclusions.includes(o.candidate.site)?'EXCLUDED':
+    !candidate?o.diagnosticReason??'NO_FOREGROUND':
+    !state.audio?'AUDIO_DISABLED':o.diagnosticReason??'IDLE_NO_AUDIO';
 }
 export function observe(state:State,days:Days,o:Observation){
   if(state.status!=='on') return;
@@ -303,6 +366,7 @@ export function observe(state:State,days:Days,o:Observation){
   const pendingAudioSince=mode==='none'&&candidate?.sound&&soundSince!==null&&state.audio&&o.idle!=='locked'
     ?(verified&&old.mode==='none'&&matching&&old.pendingAudioSince!==undefined?old.pendingAudioSince:o.end)
     :undefined;
+  if(state.diagnostics)diagnosticDecision(state,old,o,candidate,verified,creditMode,oldAudioConfirm,pendingAudioSince);
   const currentDate=dateAt(o.end,state.zone);
   if(currentDate!==date||!continuity||mode==='none')stretch=0;
   if(currentDate!==date||!continuity||mode==='none'||old?.candidate?.site!==candidate?.site)visited=false;

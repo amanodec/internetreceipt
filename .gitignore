@@ -1,0 +1,9 @@
+# Local Graphify output and tooling
+/graphify-out/
+/.graphifyignore
+/.agents/rules/graphify.md
+/.agents/skills/graphify/
+/.agents/workflows/graphify.md
+/.codex/skills/graphify/
+# Currently contains only the local Graphify hook.
+/.codex/hooks.json

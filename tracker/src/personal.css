@@ -2273,3 +2273,8 @@ textarea:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
 .reflection-error{color:#913d2b!important;margin:0;text-align:left}
 .site-note-hint{display:inline-flex;align-items:center;color:var(--secondary);flex-shrink:0}
 
+
+/* Keep diagnostic tables readable in narrow private settings views. */
+.diagnostics-table { table-layout: fixed; }
+.diagnostics-table td, .diagnostics-table th { white-space: normal; overflow-wrap: anywhere; }
+.diagnostics-table td:first-child, .diagnostics-table th:first-child { width: 40%; }

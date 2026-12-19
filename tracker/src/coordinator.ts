@@ -1,3 +1,4 @@
+import { DIAGNOSTIC_DAYS, diagnosticReport, newDiagnostics, pruneDiagnostics, type IntervalReason } from './diagnostics';
 import { civilBounds } from './core';
 import { answer, arbitrate, clearVisits, deadline, decision, edit, hasGentle, retireFocusBinding, rollover, MINUTE } from './policy';
 import {
@@ -22,7 +23,7 @@ import {
 import type { GuardPort } from './guard';
 import type { FocusBadge, ToolbarBadge } from './badge';
 import { foldPeriod, personality } from './period';
-import { addDates, compare, count, dateAt, observe, quarterAt, resetSession, stop, total, verifiedInterval, type Days, type Hint, type Idle, type State } from './core';
+import { addDates, compare, count, dateAt, diagnosticIncident, observe, quarterAt, resetSession, stop, total, verifiedInterval, type Days, type Hint, type Idle, type State } from './core';
 import { UnstableObservation, type BrowserPort, type Sample } from './browser';
 import { Repository, StaleRevision } from './repository';
 import { exclusionKey } from './site';
@@ -44,7 +45,7 @@ class GuardCommitError extends Error {}
 class ClockRollback extends Error {}
 type Snapshot=Awaited<ReturnType<Repository['read']>>;
 type Life={window:number;tab:number;event:'open'|'close';incognito?:boolean};
-type Signal={at:number;sequence:number;fence:number;breakSeq:number;knownNonce:string|null;hint:Hint;forceIdle?:Idle;forceBlur?:boolean;life?:Life};
+type Signal={at:number;sequence:number;fence:number;breakSeq:number;knownNonce:string|null;hint:Hint;forceIdle?:Idle;forceBlur?:boolean;life?:Life;checkpointDelay?:number};
 export class Coordinator {
   private tail:Promise<unknown>=Promise.resolve();
   private sequence=0;
@@ -320,7 +321,7 @@ export class Coordinator {
     await this.reminder?.gentle?.(false).catch(()=>{});
   }
   private retained(state:State,snap:Snapshot){
-    return Object.keys(state.refs).length+Object.keys(state.summaryRefs).length+Object.keys(state.reflectionRefs).length+Object.keys(snap.pending??{}).length>0||this.hasRecovery||!!snap.recovery||!!state.focus.session||!!state.focus.slip||!!state.focus.completion;
+    return Object.keys(state.refs).length+Object.keys(state.summaryRefs).length+Object.keys(state.reflectionRefs).length+Object.keys(snap.pending??{}).length>0||this.hasRecovery||!!snap.recovery||!!state.focus.session||!!state.focus.slip||!!state.focus.completion||!!Object.keys(state.diagnostics?.days??{}).length;
   }
   private async syncToolbarIndicator(state?:State){
     if(!this.reminder)return;
@@ -424,7 +425,7 @@ export class Coordinator {
     if(hint.kind!=='refresh'&&!(hint.kind==='tab'&&!life))this.sequence++;
     return {at:this.port.now(),sequence:this.sequence,fence:this.fence,breakSeq:this.breakSeq,knownNonce:this.knownNonce,hint,forceIdle,forceBlur,life};
   }
-  event(hint:Hint,forceIdle?:Idle,forceBlur?:boolean,life?:Life,invalidTab?:number,backgroundTab=false){
+  event(hint:Hint,forceIdle?:Idle,forceBlur?:boolean,life?:Life,invalidTab?:number,backgroundTab=false,checkpointAt?:number){
     const isBreak=forceIdle==='locked'||forceBlur===true||hint.kind==='uncertain'||hint.kind==='idle'||hint.kind==='focus'||hint.kind==='activate'||hint.kind==='window'||(hint.kind==='tab'&&life?.event==='close');
     const isPlainRefresh=hint.kind==='refresh'&&!life&&!forceIdle&&!forceBlur&&invalidTab===undefined;
     if(isPlainRefresh&&this.pendingPlainRefresh)return Promise.resolve();
@@ -449,6 +450,7 @@ export class Coordinator {
       this.badge?.hold();
     }
     const signal=this.capture(hint,forceIdle,forceBlur,life);
+    if(checkpointAt!==undefined)signal.checkpointDelay=Math.max(0,Math.round(signal.at-checkpointAt));
     return this.queue(async()=>{
       if(isPlainRefresh)this.pendingPlainRefresh=false;
       try{
@@ -611,9 +613,13 @@ export class Coordinator {
   private async reconcileWithRetry(signal:Signal,recoveringBadge=false,recoveryRetry=false,fromSettle=false,fromRead=false):Promise<Activity|null>{
     try{return await this.reconcile(signal,recoveringBadge,recoveryRetry,fromSettle,fromRead);}catch(error){
       if(signal.fence!==this.fence)return null;
-      const retrySignal=(life?:Life)=>life&&signal.fence===this.fence&&(signal.knownNonce===null||signal.knownNonce===this.knownNonce)
-        ?{...this.capture({kind:'refresh'},undefined,undefined,life),at:signal.at,knownNonce:signal.knownNonce}
-        :this.capture({kind:'refresh'});
+      const retrySignal=(life?:Life)=>{
+        const retry=life&&signal.fence===this.fence&&(signal.knownNonce===null||signal.knownNonce===this.knownNonce)
+          ?{...this.capture({kind:'refresh'},undefined,undefined,life),at:signal.at,knownNonce:signal.knownNonce}
+          :this.capture({kind:'refresh'});
+        retry.checkpointDelay=signal.checkpointDelay;
+        return retry;
+      };
       if(error instanceof StaleRevision)return this.reconcile(retrySignal(signal.life),recoveringBadge,recoveryRetry,fromSettle,fromRead);
       if(error instanceof DOMException&&error.name==='QuotaExceededError'){
         const snap=await this.read(true);
@@ -707,9 +713,16 @@ export class Coordinator {
     const nonce=await this.port.nonce();
     this.knownNonce=nonce;
     const days=await this.dates(snap,signal.at,now);
+    const priorNonce=state.nonce;
     const newSession=resetSession(state,days,nonce,signal.at);
-    if(newSession)this.verified=null;
-    if(clockCheck.jumped&&state.cursor){stop(state,days);this.verified=null;}
+    if(newSession){
+      this.verified=null;
+      if(priorNonce)diagnosticIncident(state,signal.at,'SESSION_CHANGED');
+    }
+    if(clockCheck.jumped){
+      diagnosticIncident(state,signal.at,'CLOCK_DISCONTINUITY');
+      if(state.cursor){stop(state,days);this.verified=null;}
+    }
     const sameSessionSignal=signal.knownNonce===null||signal.knownNonce===nonce;
     const signalIsBreak=signal.forceIdle==='locked'||signal.forceBlur===true||signal.hint.kind==='uncertain'||signal.hint.kind==='idle'||signal.hint.kind==='focus'||signal.hint.kind==='activate'||signal.hint.kind==='window'||(signal.hint.kind==='tab'&&signal.life?.event==='close');
     if(signal.life&&sameSessionSignal){
@@ -721,7 +734,7 @@ export class Coordinator {
     let unstable=false;
     const rawSample:Sample|null=skippedBeforeSample?null:
       signal.forceIdle==='locked'?{candidate:null,idle:'locked',reason:'locked'}:
-      signal.forceBlur?{candidate:null,idle:'active',reason:'no-focus'}:await this.port.sample(state.idle).catch(err=>{
+      signal.forceBlur?{candidate:null,idle:'active',reason:'no-focus'}:await this.port.sample(state.idle,!!state.diagnostics).catch(err=>{
         if(err instanceof UnstableObservation)unstable=true;
         return null;
       });
@@ -739,6 +752,9 @@ export class Coordinator {
     let activity=this.activity;
     const obsolete=signal.at<(state.cursor?.end??0);
     let committedEnd=end;
+    if(state.diagnostics&&!obsolete&&!skippedBeforeSample&&signal.checkpointDelay!==undefined){
+      diagnosticIncident(state,signal.at,'CHECKPOINT',signal.checkpointDelay);
+    }
     if(obsolete){
       if(recoveringBadge)activity='checking';
       if(sameSessionSignal&&end-signal.at<=180000)count(state,days,{at:signal.at,end:signal.at,candidate:null,idle:'locked',hint:signal.hint,nonce});
@@ -747,7 +763,9 @@ export class Coordinator {
         // Anonymous lifecycle counts remain independent of the failed foreground read.
         count(state,days,{at:signal.at,end:signal.at,candidate:null,idle:'locked',hint:signal.hint,nonce});
       }
-      observe(state,days,{at:Math.max(signal.at,state.cursor?.end??0),end,candidate:null,idle:'locked',hint:{kind:'uncertain'},nonce});
+      const diagnosticReason:IntervalReason=end-signal.at>2000?'SAMPLE_TIMEOUT':unstable?'UNSTABLE_OBSERVATION':
+        !sample?'SAMPLE_FAILED':'UNSTABLE_OBSERVATION';
+      observe(state,days,{at:Math.max(signal.at,state.cursor?.end??0),end,candidate:null,idle:'locked',hint:{kind:'uncertain'},nonce,diagnosticReason});
       activity='checking';
     }else if(breakOvertaken){
       if(sameSessionSignal&&signal.hint.kind==='life'&&signal.hint.regular){
@@ -763,7 +781,7 @@ export class Coordinator {
         if(signal.forceIdle==='locked'||signal.forceBlur){
           observe(state,days,{at:signal.at,end:signal.at,candidate:null,idle:signal.forceIdle==='locked'?'locked':'active',hint:signal.hint,nonce});
         }else if(sameForeground&&sample?.candidate){
-          observe(state,days,{at:signal.at,end:signal.at,candidate:sample.candidate,idle:sample.idle,hint:signal.hint,nonce});
+          observe(state,days,{at:signal.at,end:signal.at,candidate:sample.candidate,idle:sample.idle,hint:signal.hint,nonce,diagnosticReason:sample.diagnosticReason??(sample.reason==='no-site'?'NO_SITE':undefined)});
         }else if(state.cursor&&oldCandidate&&(signal.hint.kind==='focus'||signal.hint.kind==='window'&&signal.hint.window===oldCandidate.window||
           signal.hint.kind==='activate'&&signal.hint.window===oldCandidate.window&&(signal.hint.tab===undefined||signal.hint.tab!==oldCandidate.tab))){
           observe(state,days,{at:signal.at,end:signal.at,candidate:null,idle:'active',hint:signal.hint,nonce});
@@ -784,7 +802,7 @@ export class Coordinator {
       }else{
         const endDate=dateAt(observeEnd,state.zone);
         if(!days[endDate]&&state.refs[endDate])Object.assign(days,await this.repo.days(snap,[endDate]));
-        observe(state,days,{at:signal.at,end:observeEnd,candidate:sample.candidate,idle:sample.idle,hint:signal.hint,nonce});
+        observe(state,days,{at:signal.at,end:observeEnd,candidate:sample.candidate,idle:sample.idle,hint:signal.hint,nonce,diagnosticReason:sample.diagnosticReason??(sample.reason==='no-site'?'NO_SITE':undefined)});
         activity=sample.idle==='locked'?'locked':sample.candidate===null?sample.reason:
           state.exclusions.includes(sample.candidate.site)?'excluded':
           state.cursor?.mode==='active'?'active':state.cursor?.mode==='audio'?'audio':
@@ -817,6 +835,12 @@ export class Coordinator {
     const binding=active?f.pending:null;
     this.boundSource=f.pending?.source;
     this.mayHaveHelpers ||= !!f.pending;
+    if(state.diagnostics){
+      if((fromSettle||recoveryRetry)&&latest&&!uncertainObs&&!obsolete&&activity!=='checking'&&activity!=='no-focus')
+        diagnosticIncident(state,end,'RETRY_RECOVERED');
+      const diagnosticDate=dateAt(end,state.zone);
+      pruneDiagnostics(state.diagnostics,addDates(diagnosticDate,1-DIAGNOSTIC_DAYS),diagnosticDate);
+    }
     const committed=await this.commit(snap,days,removed,()=>signal.fence===this.fence&&!this.blocked);
     if(!committed||signal.fence!==this.fence)return null;
     await this.port.alarms(true,this.retained(state,snap));
@@ -1057,6 +1081,38 @@ export class Coordinator {
       return {ok:false,error:'interrupted'};
     }
   }
+  private async handleDiagnostics(command:Extract<Command,{kind:'diagnosticsRead'|'diagnosticsClear'|'diagnosticsSet'}>,scope:'options'|'popup',fence:number):Promise<Response>{
+    if(scope!=='options')return {ok:false,error:'invalid'};
+    try{
+      const snap=await this.repo.read(false,false),state=snap.state;
+      if(!state.consent||fence!==this.fence)return {ok:false,error:'invalid'};
+      const now=this.port.now(),mono=this.port.monotonic?.();
+      const disabling=command.kind==='diagnosticsSet'&&!command.enabled;
+      if(!disabling&&(!Number.isSafeInteger(now)||now<Math.max(state.watermark,state.focus.session?.watermark??0)||this.clockHeld||
+        this.anchorWall!==null&&this.anchorMono!==null&&mono!==undefined&&this.clockDrift(now,mono,this.anchorWall,this.anchorMono)))
+        return {ok:false,error:'clock'};
+      if(command.kind==='diagnosticsSet'){
+        if(command.enabled){state.diagnostics??=newDiagnostics(now);}
+        else delete state.diagnostics;
+      }else if(command.kind==='diagnosticsClear'&&state.diagnostics){
+        state.diagnostics=newDiagnostics(now);
+      }
+      // Retention writes are normally handled by existing tracking/maintenance
+      // transactions. Explicit reads filter their snapshot without changing the clock.
+      if(!disabling){
+        const today=dateAt(now,state.zone);
+        pruneDiagnostics(state.diagnostics,addDates(today,1-DIAGNOSTIC_DAYS),today);
+      }
+      if(command.kind!=='diagnosticsRead'&&!await this.repo.commit(snap,{},[],()=>fence===this.fence))
+        return {ok:false,error:'stale'};
+      return {ok:true,diagnostics:diagnosticReport(state.diagnostics,state.idle,state.audio)};
+    }catch(error){
+      if(error instanceof ClockRollback)return {ok:false,error:'clock'};
+      if(error instanceof StaleRevision)return {ok:false,error:'stale'};
+      if(error instanceof DOMException&&error.name==='QuotaExceededError')return {ok:false,error:'quota'};
+      return {ok:false,error:'interrupted'};
+    }
+  }
   command(command:Command,sender?:{tab:number;window:number;document:string},scope:'options'|'popup'='popup'):Promise<Response>{
     if(command.kind==='popupClosed'){this.popupClosed(false);return Promise.resolve({ok:true});}
     const epoch=this.targetEpoch;
@@ -1088,6 +1144,7 @@ export class Coordinator {
           this.blocked=false;this.port.invalidate();
           return {ok:true,report:await this.report(undefined,false,scope)};
         }
+        if(command.kind==='diagnosticsRead'||command.kind==='diagnosticsClear'||command.kind==='diagnosticsSet')return await this.handleDiagnostics(command,scope,fence);
         if(command.kind==='reflectionSet'||command.kind==='focusReflect'||command.kind==='focusReflectionSet'||command.kind==='siteNoteSet'){
           return await this.handleNoteCommand(command,scope);
         }
@@ -1431,6 +1488,7 @@ export class Coordinator {
             const id=state.refs[command.date];
             if(id)removed.push(id);
             delete state.refs[command.date];delete days[command.date];
+            if(state.diagnostics)delete state.diagnostics.days[command.date];
             const reflectionId=state.reflectionRefs[command.date];
             if(reflectionId)removed.push(reflectionId);
             delete state.reflectionRefs[command.date];
@@ -1529,6 +1587,7 @@ export class Coordinator {
       reminderEnabled:s.reminder.enabled,reminderMinute:s.reminder.minute,reminderAvailable:s.reminder.enabled&&!this.reminderProblem,reminderPending:s.status==='on'?s.features.reminderPending:null,
       focus,valuationEnabled:s.valuation!==null,
       reflection:reflectionRec?.text??null,focusReflections:reflectionRec?.focus??[],reflectionDates,
+      ...(isOptions?{diagnosticDates:Object.keys(s.diagnostics?.days??{}).sort().reverse()}:{}),
       activity:s.status==='on'?this.activity:null};
   }
 }

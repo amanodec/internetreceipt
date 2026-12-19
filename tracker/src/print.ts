@@ -8,6 +8,14 @@ export function duration(ms:number){
   return h?h+'h '+String(m).padStart(2,'0')+'m':m+' min';
 }
 
+// Private detail surfaces preserve the stored precision; receipt prints use duration().
+export function exactDuration(ms:number){
+  const hours=Math.floor(ms/3600000),minutes=Math.floor(ms/60000)%60,seconds=Math.floor(ms/1000)%60;
+  const fraction=ms%1000;
+  const secondText=String(seconds).padStart(hours||minutes?2:1,'0')+(fraction?'.'+String(fraction).padStart(3,'0'):'')+'s';
+  return (hours?hours+'h ':'')+(hours||minutes?String(minutes).padStart(hours?2:1,'0')+'m ':'')+secondText;
+}
+
 export const dimensions={story:[1080,1920],portrait:[1080,1350],square:[1080,1080]} as const;
 const palettes={
   original:{stock:'#F7F5ED',ink:'#171717',rule:'#171717',accent:'#DDF568'},

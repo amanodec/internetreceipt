@@ -1,3 +1,4 @@
+import { DIAGNOSTIC_DAYS, pruneDiagnostics, validDiagnostics } from './diagnostics';
 import { modes, validMinutes, MINUTE } from './policy';
 import { focusPolicies, initialFocus } from './focus';
 import { canonicalSite, RULES } from './site';
@@ -149,7 +150,7 @@ export function validSiteNotes(value:unknown):value is SiteNotesRecord{
     entries.every(([k,v])=>site(k)&&typeof v==='string'&&normalizeSingleLine(v,SITE_NOTE_MAX)===v);
 }
 function validState(s:unknown):s is State{
-  if(!record(s)||!keys(s,schema2Keys+' reminder features focus valuation reflectionRefs hasSiteNotes'))return false;
+  if(!record(s)||!keys(s,schema2Keys+' reminder features focus valuation reflectionRefs hasSiteNotes'+(Object.hasOwn(s,'diagnostics')?' diagnostics':'')))return false;
   if(!record(s.reminder)||!keys(s.reminder,'enabled minute lastDate')||typeof s.reminder.enabled!=='boolean'||!integer(s.reminder.minute)||s.reminder.minute>=1440||!(s.reminder.lastDate===null||date(s.reminder.lastDate)))return false;
   if(s.schema!==6||![7,30,90,365].includes(s.retention as number)||
     !(s.archiveStart===null||date(s.archiveStart))||!record(s.summaryRefs)||Object.keys(s.summaryRefs).length>400||
@@ -177,6 +178,7 @@ function validState(s:unknown):s is State{
   }
   if(f.reminderPending!==null&&(s.status!=='on'||!s.reminder.enabled||!s.refs[f.reminderPending]||typeof s.reminder.lastDate!=='string'||f.reminderPending>s.reminder.lastDate))return false;
   if(!s.consent&&(f.alerts||f.badge||Object.keys(f.rules).length||Object.keys(s.reflectionRefs).length||s.hasSiteNotes))return false;
+  if(Object.hasOwn(s,'diagnostics')&&(!s.consent||!validDiagnostics(s.diagnostics)))return false;
   const c=s.cursor;
   if(c===null)return true;
   if(s.status!=='on'||!record(c))return false;
@@ -397,6 +399,7 @@ export class Repository {
     const firstDetail=addDates(today,1-s.retention);
     snapshot.maintenanceChanged||=[s.focus.session,s.focus.slip,s.focus.completion]
       .some(item=>item?.dates.some(date=>date<firstDetail));
+    if(s.diagnostics&&pruneDiagnostics(s.diagnostics,addDates(today,1-DIAGNOSTIC_DAYS),today))snapshot.maintenanceChanged=true;
     const removed=prune(s,today,now);
     if(snapshot.recovery&&snapshot.recovery.date<addDates(today,1-s.retention)){
       delete snapshot.recovery;removed.push('recovery');

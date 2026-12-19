@@ -21,7 +21,7 @@ export default defineBackground(() => {
   chrome.runtime.onStartup.addListener(refresh);
   chrome.alarms.onAlarm.addListener(alarm=>{
     if(alarm.name===WAKE)void coordinator.deadlineAlarm(alarm.scheduledTime);
-    if(alarm.name===CHECKPOINT)refresh();
+    if(alarm.name===CHECKPOINT)void coordinator.event({kind:'refresh'},undefined,undefined,undefined,undefined,false,alarm.scheduledTime);
     if(alarm.name===MAINTENANCE)void coordinator.maintenance();
     if(alarm.name===REMINDER_ALARM)void coordinator.reminderAlarm(alarm.scheduledTime);
   });

@@ -1,3 +1,4 @@
+import { validDiagnosticReport, type DiagnosticReport } from './diagnostics';
 import { modes, validMinutes, type Config, type Directory, type Slip } from './policy';
 import { focusPolicies, validBreakMinutes, validFocusMinutes, type FocusCompletion, type FocusPolicy, type FocusSession, type FocusSlip } from './focus';
 import { exclusionKey } from './site';
@@ -46,11 +47,13 @@ export type Command =
   | {kind:'focusReflect'; slipId:string; text:string}
   | {kind:'focusReflectionSet'; date:string; id:string; text:string}
   | {kind:'siteNoteSet'; key:string; text:string}
+  | {kind:'diagnosticsRead'|'diagnosticsClear'}
+  | {kind:'diagnosticsSet';enabled:boolean}
   | {kind:'valuationRead'}
   | {kind:'valuationSet'; config:ValuationConfig|null};
 export const activities=['active','audio','idle','no-focus','no-site','excluded','locked','checking'] as const;
 export type Activity=typeof activities[number];
-export const REPORT_PROTOCOL=7;
+export const REPORT_PROTOCOL=8;
 export type FocusSessionView = Omit<FocusSession,'list'> & {listCount:number};
 export type FocusReport = {badge:boolean; sound:boolean; autoOpen:boolean; session:FocusSessionView|null; slip:FocusSlip|null; completion:FocusCompletion|null};
 export type Report = {
@@ -61,14 +64,14 @@ export type Report = {
   activity:Activity|null; retention:Retention; archiveStart:string|null; archiveDates:string[]; theme:Theme; voice:Voice; siteHumor:boolean;
   alerts:boolean;badge:boolean;gentle:boolean;reachedSite:string|null;guardProblem:boolean;reminderEnabled:boolean; reminderMinute:number; reminderAvailable:boolean; reminderPending:string|null;
   focus:FocusReport; valuationEnabled:boolean;
-  reflection:string|null; focusReflections:FocusReflectionEntry[]; reflectionDates:string[];
+  reflection:string|null; focusReflections:FocusReflectionEntry[]; reflectionDates:string[]; diagnosticDates?:string[];
   periodDays:Day[]; previousDays:Day[]; cutoff:number; recapReady:boolean; recovery:RecoveredReceipt|null;
 };
 export type Numbers = {
   date:string; end?:string; cutoff:number; partial:boolean; total:number; opens:number; closes:number;
   siteCount:number; visits:number; longest:number; character?:CharacterId;
 };
-export type Response = {ok:true; directory?:Directory; slip?:Slip; report?:Report; numbers?:Numbers; focusList?:string[]; chime?:boolean; valuation?:ValuationConfig|null; updatePending?:true} | {ok:false;error:'interrupted'|'worker-unavailable'|'stop-failed'|'invalid'|'clock'|'stale'|'quota'|'limit'|'reminder-permission'|'reminder-failed'};
+export type Response = {ok:true; directory?:Directory; slip?:Slip; report?:Report; numbers?:Numbers; focusList?:string[]; chime?:boolean; valuation?:ValuationConfig|null; diagnostics?:DiagnosticReport; updatePending?:true} | {ok:false;error:'interrupted'|'worker-unavailable'|'stop-failed'|'invalid'|'clock'|'stale'|'quota'|'limit'|'reminder-permission'|'reminder-failed'};
 const uuidOk=(u:unknown)=>typeof u==='string'&&/^[a-f0-9-]{36}$/.test(u);
 const dateOk=(d:unknown)=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
 const mondayOk=(d:unknown)=>dateOk(d)&&new Date(String(d)+'T00:00:00Z').getUTCDay()===1;
@@ -85,8 +88,8 @@ export function validCommand(v:unknown):v is Command {
     case 'sites':return exact('key')&&(c.key===''||key());
     case 'rule':return exact('key','generation','date','minutes','mode','ask','confirm')&&key()&&dateOk(c.date)&&nonnegative(c.generation)&&
       validMinutes(c.minutes,0)&&modes.some(m=>m===c.mode)&&typeof c.ask==='boolean'&&typeof c.confirm==='boolean';
-    case 'alerts':case 'badgePreference':return exact('enabled')&&typeof c.enabled==='boolean';
-    case 'slip':return exact();
+    case 'diagnosticsSet':case 'alerts':case 'badgePreference':return exact('enabled')&&typeof c.enabled==='boolean';
+    case 'diagnosticsRead':case 'diagnosticsClear':case 'slip':return exact();
     case 'answer':return exact('id','minutes')&&typeof c.id==='string'&&/^[a-f0-9-]{36}$/.test(c.id)&&(c.minutes===null||validMinutes(c.minutes,0));
     case 'read':return exact()||exact('date')&&dateOk(c.date)||exact('date','week')&&mondayOk(c.date)&&c.week===true;
     case 'start':return (exact('idle','audio','exclusions')||exact('idle','audio','exclusions','retention','archive')&&retentionOk(c.retention)&&typeof c.archive==='boolean')&&idleOk(c.idle)&&typeof c.audio==='boolean'&&Array.isArray(c.exclusions)&&c.exclusions.length<=500&&c.exclusions.every(k=>typeof k==='string'&&k.length<=253);
@@ -130,6 +133,7 @@ export function validResponse(value:unknown):value is Response {
   const r=value as Record<string,unknown>;
   if(r.ok===false)return ['interrupted','worker-unavailable','stop-failed','invalid','clock','stale','quota','limit','reminder-permission','reminder-failed'].includes(String(r.error));
   if(r.ok!==true)return false;
+  if(r.diagnostics!==undefined&&!validDiagnosticReport(r.diagnostics))return false;
   if(r.directory!==undefined){
     const d=r.directory as Directory;
     if(!d||!dateOk(d.date)||!nonnegative(d.generation)||typeof d.partial!=='boolean'||!Array.isArray(d.sites)||
@@ -173,6 +177,7 @@ export function validResponse(value:unknown):value is Response {
       !(p.reflection===null||typeof p.reflection==='string'&&normalizeMultiline(p.reflection,DAILY_REFLECTION_MAX)===p.reflection)||
       !Array.isArray(p.focusReflections)||p.focusReflections.length>FOCUS_REFLECTIONS_PER_DAY_MAX||!p.focusReflections.every(validFocusReflectionEntry)||
       !Array.isArray(p.reflectionDates)||p.reflectionDates.length>365||!p.reflectionDates.every(dateOk)||
+      (p.diagnosticDates!==undefined&&(!Array.isArray(p.diagnosticDates)||p.diagnosticDates.length>7||!p.diagnosticDates.every(dateOk)))||
       typeof p.valuationEnabled!=='boolean'||
       !nonnegative(p.generation)||!nonnegative(p.revision)||
       (p.status==='on'?!activities.includes(p.activity as Activity):p.activity!==null)||
@@ -194,8 +199,8 @@ export function previousReminderResponse(value:unknown):Report|null{
   const report=response.report;
   if(response.ok!==true||!report||typeof report!=='object')return null;
   const prior=report as Record<string,unknown>;
-  if(Object.hasOwn(prior,'workerProtocol')&&![2,3,4,5,6].includes(Number(prior.workerProtocol)))return null;
-  const recovery=prior.workerProtocol===3||prior.workerProtocol===4||prior.workerProtocol===5||prior.workerProtocol===6?prior.recovery:null;
+  if(Object.hasOwn(prior,'workerProtocol')&&![2,3,4,5,6,7].includes(Number(prior.workerProtocol)))return null;
+  const recovery=prior.workerProtocol===3||prior.workerProtocol===4||prior.workerProtocol===5||prior.workerProtocol===6||prior.workerProtocol===7?prior.recovery:null;
   const rawFocus=prior.focus&&typeof prior.focus==='object'?prior.focus as Record<string,unknown>:{badge:true,sound:false,autoOpen:true,session:null,slip:null,completion:null};
   const rawSession=rawFocus.session&&typeof rawFocus.session==='object'?{intention:null,...rawFocus.session as Record<string,unknown>}:null;
   const rawSlip=rawFocus.slip&&typeof rawFocus.slip==='object'?{intention:null,reflection:null,...rawFocus.slip as Record<string,unknown>}:null;

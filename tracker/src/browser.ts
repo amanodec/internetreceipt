@@ -1,10 +1,12 @@
 import type { Candidate, Idle } from './core';
 import { canonicalSite } from './site';
+import type { IntervalReason } from './diagnostics';
 
-type CandidateCheck =
+type CandidateCheck = (
   | {candidate:Candidate;reason?:never}
-  | {candidate:null;reason:'no-site'|'checking'};
-export type Sample = {idle:Idle} & (
+  | {candidate:null;reason:'no-site'|'checking'}
+) & {diagnosticReason?:IntervalReason};
+export type Sample = {idle:Idle;diagnosticReason?:IntervalReason} & (
   | CandidateCheck
   | {candidate:null;reason:'no-focus'|'locked'}
 );
@@ -18,7 +20,7 @@ export interface BrowserPort {
   permit():Promise<boolean>;
   latch(value:boolean):Promise<void>;
   alarms(tracking:boolean,retained:boolean):Promise<void>;
-  sample(idle:number):Promise<Sample>;
+  sample(idle:number,diagnostics?:boolean):Promise<Sample>;
   threshold(idle:number):void;
   invalidate():void;
   reminderChanged?():void;
@@ -143,7 +145,7 @@ export class Chromium implements BrowserPort {
       return !created&&(this.regular.get(windowId)??0)>=Date.now();
     }
   }
-  private async focus(){
+  private async focus(detail?:(reason:IntervalReason)=>void){
     await this.loadSession();
     const windows=await chrome.windows.getAll({populate:false});
     let changed=false;
@@ -155,25 +157,36 @@ export class Chromium implements BrowserPort {
     if(changed)void this.saveRegular();
     const focused=windows.filter(win=>win.focused);
     const w=focused[0];
+    if(detail){
+      if(focused.length>1)detail('UNSTABLE_OBSERVATION');
+      else if(w&&w.incognito===false&&w.type!==undefined&&w.type!=='normal')detail('UNSUPPORTED_WINDOW');
+      else if(w&&w.incognito!==true&&(w.type===undefined||w.incognito===undefined||w.state===undefined||
+        typeof w.id!=='number'||!Number.isInteger(w.id)||w.id<0))detail('UNSTABLE_OBSERVATION');
+    }
     return focused.length===1&&w&&w.type==='normal'&&w.incognito===false&&(w.state==='normal'||w.state==='maximized'||w.state==='fullscreen')&&typeof w.id==='number'&&Number.isInteger(w.id)&&w.id>=0?w.id:null;
   }
-  private async candidate(windowId:number):Promise<CandidateCheck>{
+  private async candidate(windowId:number,diagnostics=false):Promise<CandidateCheck>{
     const tabs=await chrome.tabs.query({windowId,active:true});
     if(tabs.length!==1)return {candidate:null,reason:'checking'};
     const tab=tabs[0];
     if(!tab||tab.incognito!==false||tab.discarded!==false||typeof tab.id!=='number'||!Number.isInteger(tab.id)||tab.id<0||tab.windowId!==windowId||!tab.active||!tab.url)return {candidate:null,reason:'checking'};
     const site=canonicalSite(tab.url);
-    return site?{candidate:{site,tab:tab.id,window:windowId,sound:tab.audible===true&&tab.mutedInfo?.muted===false}}:{candidate:null,reason:'no-site'};
+    const diagnosticReason:IntervalReason|undefined=diagnostics?
+      tab.mutedInfo?.muted===true?'TAB_MUTED':
+      tab.audible===undefined||tab.audible===true&&tab.mutedInfo?.muted!==false?'AUDIO_STATE_UNKNOWN':undefined:undefined;
+    const sound=tab.audible===true&&tab.mutedInfo?.muted===false;
+    return site?{candidate:{site,tab:tab.id,window:windowId,sound},...(diagnosticReason?{diagnosticReason}:{})}:{candidate:null,reason:'no-site',...(diagnostics?{diagnosticReason:'NO_SITE' as const}:{})};
   }
-  async sample(idle:number):Promise<Sample>{
+  async sample(idle:number,diagnostics=false):Promise<Sample>{
     const state=await chrome.idle.queryState(idle);
     if(state!=='active'&&state!=='idle'&&state!=='locked')return {candidate:null,idle:'active',reason:'checking'};
     if(state==='locked')return {candidate:null,idle:'locked',reason:'locked'};
-    const windowId=await this.focus();
-    if(windowId===null)return {candidate:null,idle:state,reason:'no-focus'};
-    const candidate=await this.candidate(windowId);
+    let diagnosticReason:IntervalReason='NO_FOREGROUND';
+    const windowId=await this.focus(diagnostics?reason=>{diagnosticReason=reason;}:undefined);
+    if(windowId===null)return {candidate:null,idle:state,reason:'no-focus',...(diagnostics?{diagnosticReason}:{})};
+    const candidate=await this.candidate(windowId,diagnostics);
     const secondWindow=await this.focus();
-    const second=secondWindow===windowId?await this.candidate(windowId):null;
+    const second=secondWindow===windowId?await this.candidate(windowId,diagnostics):null;
     const secondIdle=await chrome.idle.queryState(idle);
     const sameOwner=secondWindow===windowId&&state===secondIdle&&candidate.reason===second?.reason&&
       candidate.candidate?.site===second?.candidate?.site&&candidate.candidate?.tab===second?.candidate?.tab&&candidate.candidate?.window===second?.candidate?.window;
