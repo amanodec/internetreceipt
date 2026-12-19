@@ -136,7 +136,13 @@ try{
   const local=await evalPage('chrome.storage.local.get(null)');
   const volatile=await evalPage('chrome.storage.session.get(null)');
   console.log('raw storage audit',JSON.stringify({raw,localKeys:Object.keys(local),sessionKeys:Object.keys(volatile)}));
-  if(raw.sensitive||raw.extractable||Object.keys(local).join()!=='permit'||Object.keys(volatile).join()!=='nonce')throw Error('Storage boundary failed');
+  const integerId=id=>Number.isInteger(id)&&id>=0;
+  const allowedSession=['nonce','badgeTab','selfTabs','regularWindows'];
+  const validIds=key=>!Object.hasOwn(volatile,key)||Array.isArray(volatile[key])&&volatile[key].length<=64&&volatile[key].every(integerId);
+  if(raw.sensitive||raw.extractable||Object.keys(local).join()!=='permit'||local.permit!==true||
+    !Object.keys(volatile).every(key=>allowedSession.includes(key))||!(/^[a-f0-9-]{36}$/).test(volatile.nonce)||
+    Object.hasOwn(volatile,'badgeTab')&&!integerId(volatile.badgeTab)||!validIds('selfTabs')||!validIds('regularWindows'))
+    throw Error('Storage boundary failed');
   const opened=await evalPage('chrome.action.openPopup().then(()=>true,e=>String(e.message))');
   if(opened!==true)throw Error('Actual toolbar popup did not open: '+opened);
   let popup;

@@ -34,7 +34,11 @@ export default defineBackground(() => {
   chrome.permissions.onRemoved.addListener(permissions=>{if(permissions.permissions?.includes('notifications'))void coordinator.gentlePermissionLost();});
   chrome.tabs.onActivated.addListener(({windowId,tabId})=>{void coordinator.event({kind:'activate',window:windowId,tab:tabId});});
   chrome.tabs.onUpdated.addListener((id,change)=>{
-    if(['url','status','discarded','audible','mutedInfo'].some(key=>Object.hasOwn(change,key)))void coordinator.event({kind:'tab',tab:id},undefined,undefined,undefined,Object.hasOwn(change,'url')||change.status==='loading'?id:undefined);
+    const nav=Object.hasOwn(change,'url')||change.discarded===true;
+    const sound=Object.hasOwn(change,'audible')||Object.hasOwn(change,'mutedInfo');
+    if(nav||sound||Object.hasOwn(change,'status')){
+      void coordinator.event({kind:'tab',tab:id,...(nav?{nav:true}:{}),...(sound?{sound:true}:{})},undefined,undefined,undefined,Object.hasOwn(change,'url')||change.status==='loading'?id:undefined);
+    }
   });
   chrome.tabs.onCreated.addListener(tab=>{
     if(tab.id!==undefined)void coordinator.event({kind:'refresh'},undefined,undefined,{window:tab.windowId,tab:tab.id,event:'open',incognito:tab.incognito});

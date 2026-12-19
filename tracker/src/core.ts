@@ -11,20 +11,23 @@ import { RULES } from './site';
 
 export const MAX_GAP = 90_000;
 export const QUARTER = 900_000;
+export const QUARTER_GAP_TOLERANCE = 15_000;
+export const COMPARISON_SEMANTICS = 2;
 export type Idle = 'active' | 'idle' | 'locked';
 export type Candidate = {site: string; tab: number; window: number; sound: boolean};
 export type Hint =
   | {kind:'refresh' | 'focus' | 'idle' | 'uncertain'}
-  | {kind:'tab'; tab:number}
+  | {kind:'tab'; tab:number; nav?:boolean; sound?:boolean}
   | {kind:'activate' | 'window'; window:number;tab?:number}
   | {kind:'life'; event:'open' | 'close'; tab:number; regular:boolean};
 type Mode = 'active' | 'audio' | 'none';
 export type Cursor = {
   end:number; candidate:Candidate | null; mode:Mode; soundSince:number | null;
   date:string; stretch:number; visited:boolean; coverageStart:number;
+  gapDate?:string; gapQuarter?:number; gapMs?:number;
 };
 export type Day = {
-  mixed?:boolean; notes?:Record<string,Note>; date:string; version:number; sites:Record<string,{ms:number;visits:number}>;
+  mixed?:boolean; semantics?:2; notes?:Record<string,Note>; date:string; version:number; sites:Record<string,{ms:number;visits:number}>;
   buckets:number[]; coverage:boolean[]; opens:number; closes:number;
   audio:number; longest:number; partial:boolean; cutoff:number;
 };
@@ -51,7 +54,7 @@ export function initial(zone='UTC'):State {
     exclusions:[],version:1,generation:0,nonce:'',watermark:0,cursor:null,recent:[],refs:{}};
 }
 export function newDay(date:string,version:number):Day {
-  return {date,version,mixed:false,sites:{},buckets:Array(96).fill(0),coverage:Array(96).fill(false),
+  return {date,version,semantics:COMPARISON_SEMANTICS,mixed:false,sites:{},buckets:Array(96).fill(0),coverage:Array(96).fill(false),
     opens:0,closes:0,audio:0,longest:0,partial:false,cutoff:0};
 }
 const formatters = new Map<string,Intl.DateTimeFormat>();
@@ -120,9 +123,10 @@ export function prune(state:State,today:string,now=Date.parse(today+'T12:00:00Z'
 }
 function dayFor(state:State,days:Days,date:string){
   const day=days[date]??(days[date]=newDay(date,state.version));
-  if(day.version!==state.version){
+  if(day.version!==state.version||day.semantics!==COMPARISON_SEMANTICS){
     if(total(day)>0)day.mixed=true;
     day.version=state.version;
+    day.semantics=COMPARISON_SEMANTICS;
     day.coverage.fill(false);
     day.partial=true;
   }
@@ -140,24 +144,61 @@ export function stop(state:State,days:Days){
   if(state.cursor) partial(state,days,state.cursor.end);
   state.cursor=null; state.recent=[]; state.generation++;
 }
+export function resetSession(state:State,days:Days,nonce:string,at?:number){
+  if(state.nonce===nonce)return false;
+  if(state.cursor)partial(state,days,at??state.cursor.end);
+  clearVisits(state.features);
+  state.features.helpers={};
+  markFocusPartialOnRecovery(state.focus);
+  state.cursor=null;
+  state.recent=[];
+  state.nonce=nonce;
+  return true;
+}
 function same(a:Candidate|null,b:Candidate|null){
   return a===null ? b===null : b!==null && a.tab===b.tab && a.window===b.window && a.site===b.site;
 }
-function explains(h:Hint,old:Candidate|null){
-  if(h.kind==='focus'||h.kind==='idle') return true;
-  if(!old) return false;
-  return ((h.kind==='activate'||h.kind==='window')&&h.window===old.window) ||
-    (h.kind==='tab'&&h.tab===old.tab) ||
-    (h.kind==='life'&&h.event==='close'&&h.tab===old.tab);
+function explainsOwner(h:Hint,old:Candidate|null,candidate:Candidate|null,idle:Idle){
+  if(h.kind==='uncertain') return false;
+  if(!old){
+    if(!candidate) return true;
+    return h.kind==='focus'||h.kind==='idle'||h.kind==='activate'||h.kind==='window'||(h.kind==='tab'&&!!h.nav);
+  }
+  if(!candidate){
+    return (idle==='locked'&&h.kind==='idle') ||
+      h.kind==='focus' ||
+      (h.kind==='window'&&h.window===old.window) ||
+      (h.kind==='life'&&h.event==='close'&&h.tab===old.tab) ||
+      (h.kind==='activate'&&h.window===old.window) ||
+      (h.kind==='tab'&&h.tab===old.tab&&!!h.nav);
+  }
+  if(candidate.window!==old.window){
+    return h.kind==='focus'||(h.kind==='window'&&h.window===old.window);
+  }
+  if(candidate.tab!==old.tab){
+    return (h.kind==='activate'&&h.window===old.window&&(h.tab===undefined||h.tab===candidate.tab)) ||
+      (h.kind==='life'&&h.event==='close'&&h.tab===old.tab);
+  }
+  if(candidate.site!==old.site){
+    return h.kind==='tab'&&h.tab===old.tab&&!!h.nav;
+  }
+  return true;
 }
 // Both recording and the optional read-only toolbar preview use this continuity check.
 export function verifiedInterval(old:Cursor|null,candidate:Candidate|null,o:Pick<Observation,'at'|'end'|'idle'|'hint'>):old is Cursor{
   const matching=same(old?.candidate??null,candidate);
   const gap=old?o.at-old.end:0;
-  return !!old && gap>=0 && gap<=MAX_GAP && o.end-o.at<=2000 &&
-    o.hint.kind!=='uncertain' && (matching || explains(o.hint,old.candidate)) &&
-    (old.mode!=='audio'||(candidate?.sound&&matching)||explains(o.hint,old.candidate)) &&
-    (old.mode!=='active'||o.idle==='active'||explains(o.hint,old.candidate));
+  const validIdle=o.idle==='active'||o.idle==='idle'||o.idle==='locked';
+  if(!old||!validIdle||gap<0||gap>MAX_GAP||o.end-o.at>2000||o.end<o.at||o.hint.kind==='uncertain') return false;
+  if(!matching && !explainsOwner(o.hint,old.candidate,candidate,o.idle)) return false;
+  if(old.mode==='active' && o.idle!=='active' && o.hint.kind!=='idle') return false;
+  if(old.mode==='audio' && !(candidate?.sound && matching)){
+    if(matching){
+      if(o.idle!=='active' && !(o.hint.kind==='tab'&&o.hint.tab===old.candidate!.tab&&!!o.hint.sound) && !(o.idle==='locked'&&o.hint.kind==='idle')) return false;
+      if(o.idle==='active' && o.hint.kind!=='idle' && !(o.hint.kind==='tab'&&o.hint.tab===old.candidate!.tab&&!!o.hint.sound)) return false;
+    }
+  }
+  return true;
 }
 export function count(state:State,days:Days,o:Observation){
   if(o.hint.kind!=='life'||!o.hint.regular) return;
@@ -173,16 +214,18 @@ export function count(state:State,days:Days,o:Observation){
 export function observe(state:State,days:Days,o:Observation){
   if(state.status!=='on') return;
   if(o.end<state.watermark || o.at<(state.cursor?.end??0)) return;
-  if(state.nonce!==o.nonce){
-    if(state.cursor) partial(state,days,o.at);
-    clearVisits(state.features);state.features.helpers={};
-    markFocusPartialOnRecovery(state.focus);
-    state.cursor=null;state.recent=[];state.nonce=o.nonce;
-  }
+  resetSession(state,days,o.nonce,o.at);
   state.watermark=Math.max(state.watermark,o.end);
+  const countDate=dateAt(o.at,state.zone);
+  const hadCountDay=!!days[countDate];
   count(state,days,o);
   const old=state.cursor;
-  const candidate=o.idle==='locked'||!o.candidate||state.exclusions.includes(o.candidate.site)?null:o.candidate;
+  if(!hadCountDay&&days[countDate]){
+    const cs=old?.coverageStart;
+    if(!cs||dateAt(cs,state.zone)===countDate&&(civil(cs,state.zone).quarter!==0||civil(cs,state.zone).msInQuarter!==0))days[countDate]!.partial=true;
+  }
+  const validIdle=o.idle==='active'||o.idle==='idle'||o.idle==='locked';
+  const candidate=!validIdle||o.idle==='locked'||!o.candidate||state.exclusions.includes(o.candidate.site)?null:o.candidate;
   const matching=same(old?.candidate??null,candidate);
   const gap=old?o.at-old.end:0;
   const oldMode=old?.mode;
@@ -191,6 +234,9 @@ export function observe(state:State,days:Days,o:Observation){
   let visited=verified&&old.visited;
   let date=old?.date??dateAt(o.end,state.zone);
   let coverageStart=verified?old.coverageStart:o.end;
+  let gDate=verified?(old.gapDate??old.date):dateAt(o.end,state.zone);
+  let gQuarter=verified?(old.gapQuarter??quarterAt(old.end,state.zone)):quarterAt(o.end,state.zone);
+  let gMs=verified?(old.gapMs??0):0;
   if(old&&!verified){partial(state,days,o.at);if(oldMode!=='none')markFocusPartialOnRecovery(state.focus);}
   if(verified&&gap>0){
     for(const slice of split(old.end,o.at,state.zone)){
@@ -199,7 +245,11 @@ export function observe(state:State,days:Days,o:Observation){
       const day=dayFor(state,days,date);
       if(!existing&&dateAt(coverageStart,state.zone)===date&&(civil(coverageStart,state.zone).quarter!==0||civil(coverageStart,state.zone).msInQuarter!==0))day.partial=true;
       day.cutoff=Math.max(day.cutoff,slice.end);
-      if(slice.completeEnd && coverageStart<=slice.end-QUARTER) day.coverage[slice.quarter]=true;
+      if(slice.completeEnd && coverageStart<=slice.end-QUARTER){
+        const qGap=slice.date===gDate&&slice.quarter===gQuarter?gMs:0;
+        if(qGap<=QUARTER_GAP_TOLERANCE)day.coverage[slice.quarter]=true;
+        else day.partial=true;
+      }
       if(old.mode==='none'||!old.candidate) continue;
       const item=day.sites[old.candidate.site]??(day.sites[old.candidate.site]={ms:0,visits:0});
       if(!visited){item.visits++;visited=true;}
@@ -208,6 +258,20 @@ export function observe(state:State,days:Days,o:Observation){
       creditFocusSlice(state.focus,{start:slice.start,end:slice.end,audio:old.mode==='audio'});
       if(old.mode==='audio')day.audio+=slice.ms;
       stretch+=slice.ms;day.longest=Math.max(day.longest,stretch);
+    }
+  }
+  if(verified&&o.end>o.at){
+    for(const lat of split(o.at,o.end,state.zone)){
+      const existing=days[lat.date];
+      const day=dayFor(state,days,lat.date);
+      if(!existing&&dateAt(coverageStart,state.zone)===lat.date&&(civil(coverageStart,state.zone).quarter!==0||civil(coverageStart,state.zone).msInQuarter!==0))day.partial=true;
+      if(lat.date===gDate&&lat.quarter===gQuarter)gMs+=lat.ms;
+      else{gDate=lat.date;gQuarter=lat.quarter;gMs=lat.ms;}
+      if(gMs>QUARTER_GAP_TOLERANCE)day.partial=true;
+      if(lat.completeEnd&&coverageStart<=lat.end-QUARTER){
+        if(gMs<=QUARTER_GAP_TOLERANCE)day.coverage[lat.quarter]=true;
+        else day.partial=true;
+      }
     }
   }
   const continuity=verified&&old.mode!=='none'&&candidate!==null;
@@ -219,13 +283,13 @@ export function observe(state:State,days:Days,o:Observation){
   if(currentDate!==date||!continuity||mode==='none'||old?.candidate?.site!==candidate?.site)visited=false;
   if(o.idle==='locked'&&o.hint.kind!=='uncertain')clearVisits(state.features);
   advance(state.features,currentDate,o.end,mode!=='none'?candidate?.site:undefined);
-  if(o.hint.kind==='uncertain'){
+  if(!validIdle||o.hint.kind==='uncertain'){
     markFocusPartialOnRecovery(state.focus);
     state.cursor=null;
     return;
   }
   state.cursor={end:o.end,candidate,mode,soundSince,date:currentDate,stretch,visited,
-    coverageStart};
+    coverageStart,gapDate:gDate,gapQuarter:gQuarter,gapMs:gMs};
   const d=days[currentDate];
   if(d&&!old)d.partial=true;
   if(d)d.cutoff=Math.max(d.cutoff,o.end);
@@ -253,7 +317,7 @@ export function offsetChanges(date:string,zone:string){
   return first===next||civil(first,zone).offset!==civil(next-1,zone).offset;
 }
 export function compare(today:Day,yesterday:Day,cutoff:number,zone:string){
-  if(today.version!==yesterday.version||cutoff<1||cutoff>96||offsetChanges(today.date,zone)||offsetChanges(yesterday.date,zone))return null;
+  if(today.version!==yesterday.version||(today.semantics??1)!==(yesterday.semantics??1)||cutoff<1||cutoff>96||offsetChanges(today.date,zone)||offsetChanges(yesterday.date,zone))return null;
   let from=cutoff;
   while(from>0&&today.coverage[from-1]&&yesterday.coverage[from-1])from--;
   if(from===cutoff)return null;

@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright
 from reminder_fixture import SEED
-import base64, json, os, time
+import base64, json, os, re, time
 
 DIST=Path(__file__).resolve().parents[1]/'.output/chrome-mv3'
 BROWSER=os.environ.get('IR_BROWSER','/Applications/Brave Browser.app/Contents/MacOS/Brave Browser')
@@ -53,6 +53,18 @@ with TemporaryDirectory(prefix='ir-toolbar-reminder-') as temp, sync_playwright(
             site=browser.new_page();site.goto('https://example.com/');site.bring_to_front();site.locator('textarea').fill('Fictional draft')
             tab=app.evaluate("chrome.tabs.query({}).then(ts=>ts.find(t=>t.url==='https://example.com/')?.id)")
             wait_for(lambda:app.evaluate('id=>chrome.action.getBadgeText({tabId:id})',tab)=='1m')
+            def restored_duration():
+                # The real one-shot alarm can be almost 70 seconds away. The
+                # site may legitimately accrue another full minute before the
+                # reminder is dismissed. Verify the live cumulative badge
+                # against the most recently accepted site total.
+                r=report()
+                accepted=r['day']['sites']['example.com']['ms']//60000
+                def matching_duration():
+                    text=app.evaluate('id=>chrome.action.getBadgeText({tabId:id})',tab)
+                    return text if re.fullmatch(r'[1-9][0-9]*m',text) and accepted<=int(text[:-1])<=accepted+1 else None
+                text=wait_for(matching_duration)
+                print('Restored cumulative badge',text,'accepted whole minutes',accepted,flush=True)
         else:app.bring_to_front()
         print('Enabled without notifications permission; waiting for real alarm',flush=True)
         time.sleep(max(0,(scheduled-time.time()*1000)/1000)-2 if scheduled-time.time()*1000>2000 else 0)
@@ -78,7 +90,7 @@ with TemporaryDirectory(prefix='ir-toolbar-reminder-') as temp, sync_playwright(
             if popup():cdp.send('Target.closeTarget',{'targetId':target['targetId']})
             wait_for(lambda:not popup())
             assert report()['reminderPending']==pending and 'Daily receipt ready' in title()
-            wait_for(lambda:app.evaluate('id=>chrome.action.getBadgeText({tabId:id})',tab)=='1m')
+            restored_duration()
             app.evaluate('chrome.action.openPopup()');target=wait_for(popup)
             print('Dismissed automatic popup; marker and cumulative badge persisted',flush=True)
         session=cdp.send('Target.attachToTarget',{'targetId':target['targetId'],'flatten':False})['sessionId']
@@ -114,7 +126,7 @@ with TemporaryDirectory(prefix='ir-toolbar-reminder-') as temp, sync_playwright(
         wait_for(lambda:report()['reminderPending'] is None and title()=='InternetReceipt')
         if not background:
             site.bring_to_front();assert site.locator('textarea').input_value()=='Fictional draft'
-            wait_for(lambda:app.evaluate('id=>chrome.action.getBadgeText({tabId:id})',tab)=='1m')
+            restored_duration()
         app.bring_to_front();app.get_by_role('button',name='Disable reminder').click();wait_for(lambda:alarm() is None and not report()['reminderEnabled'])
         print('Viewing the receipt clears the indicator; one-shot advanced; disable, pause/resume and unchanged source draft passed',flush=True)
     finally:browser.close()

@@ -35,7 +35,7 @@ async function send(command:Command):Promise<Response>{
 }
 const failure=(error:string)=>error==='stop-failed'?
   'Could not confirm that tracking stopped. Disable InternetReceipt in Brave’s extensions page, or retry Erase everything and stop.':
-  error==='clock'?'The system clock moved backwards. Correct it and retry.':
+  error==='clock'?'The system clock changed unexpectedly. Correct it and retry.':
   error==='worker-unavailable'?'The background worker did not respond. Retry or reload the installed extension.':
   error==='stale'?'This preview expired. Create a fresh preview.':
   error==='reminder-permission'?'Allow notifications in your browser and system settings to enable the reminder.':

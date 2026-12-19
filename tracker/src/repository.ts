@@ -7,7 +7,7 @@ import { validRecovery, type RecoveredReceipt } from './recovery';
 
 const DB_VERSION=1;
 type Sealed={iv:Uint8Array<ArrayBuffer>;bytes:ArrayBuffer};
-type Snapshot={revision:number;key:CryptoKey;state:State;pending?:Record<string,DailySummary>;today?:string;recovery?:RecoveredReceipt};
+type Snapshot={revision:number;key:CryptoKey;state:State;pending?:Record<string,DailySummary>;today?:string;maintenanceChanged?:boolean;recovery?:RecoveredReceipt;loadedRecovery?:RecoveredReceipt;loadedDays?:Map<string,string>};
 type Meta={schema:1;revision:number};
 export class StaleRevision extends Error {}
 const integer=(value:unknown):value is number=>Number.isSafeInteger(value)&&Number(value)>=0;
@@ -133,16 +133,26 @@ function validState(s:unknown):s is State{
   if(!s.consent&&(f.alerts||f.badge||Object.keys(f.rules).length))return false;
   const c=s.cursor;
   if(c===null)return true;
-  if(s.status!=='on'||!record(c)||!keys(c,'end candidate mode soundSince date stretch visited coverageStart')||
+  if(s.status!=='on'||!record(c)||!(keys(c,'end candidate mode soundSince date stretch visited coverageStart')||
+      keys(c,'end candidate mode soundSince date stretch visited coverageStart gapDate gapQuarter gapMs'))||
     !integer(c.end)||!integer(c.coverageStart)||c.coverageStart>c.end||c.end>s.watermark||
     !integer(c.stretch)||!date(c.date)||typeof c.visited!=='boolean'||!['none','audio','active'].includes(c.mode as string)||
-    !(c.soundSince===null||integer(c.soundSince)&&c.soundSince<=c.end))return false;
+    !(c.soundSince===null||integer(c.soundSince)&&c.soundSince<=c.end)||
+    (c.gapDate!==undefined&&(!date(c.gapDate)||!integer(c.gapQuarter)||Number(c.gapQuarter)>=96||!integer(c.gapMs))))return false;
   const a=c.candidate;
   return a===null?c.mode==='none':record(a)&&keys(a,'site tab window sound')&&site(a.site)&&integer(a.tab)&&integer(a.window)&&typeof a.sound==='boolean';
 }
 export function validDay(value:unknown,expected:string):value is Day{
   const base='date version sites buckets coverage opens closes audio longest partial cutoff';
-  if(!record(value)||!(keys(value,base)||keys(value,base+' mixed')&&typeof value.mixed==='boolean'||keys(value,base+' mixed notes')&&validNotes(value))||
+  const optional=(v:Record<string,unknown>)=>{
+    const k=Object.keys(v).filter(name=>!base.split(' ').includes(name));
+    if(!k.every(name=>['mixed','notes','semantics'].includes(name)))return false;
+    if(Object.hasOwn(v,'mixed')&&typeof v.mixed!=='boolean')return false;
+    if(Object.hasOwn(v,'semantics')&&v.semantics!==2)return false;
+    if(Object.hasOwn(v,'notes')&&!validNotes(v))return false;
+    return base.split(' ').every(name=>Object.hasOwn(v,name));
+  };
+  if(!record(value)||!optional(value)||
     value.date!==expected||!date(value.date)||!integer(value.version)||!record(value.sites)||
     !Object.entries(value.sites).every(([k,s])=>site(k)&&record(s)&&keys(s,'ms visits')&&integer(s.ms)&&s.ms>0&&integer(s.visits)&&s.visits>0)||
     !Array.isArray(value.buckets)||value.buckets.length!==96||!value.buckets.every(integer)||
@@ -158,10 +168,13 @@ function validSummary(value:unknown,expected:string):value is DailySummary{
     Number(value.longest)<=Number(value.total)&&typeof value.partial==='boolean';
 }
 const request=<T>(r:IDBRequest<T>)=>new Promise<T>((resolve,reject)=>{
-  r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(Error('Storage request failed'));
+  r.onsuccess=()=>resolve(r.result);
+  r.onerror=()=>reject(r.error?.name?new DOMException('Storage request failed',r.error.name):Error('Storage request failed'));
 });
 const complete=(tx:IDBTransaction)=>new Promise<void>((resolve,reject)=>{
-  tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error??Error('Storage transaction aborted'));tx.onerror=()=>reject(tx.error??Error('Storage transaction failed'));
+  tx.oncomplete=()=>resolve();
+  tx.onabort=()=>reject(tx.error?.name?new DOMException('Storage transaction aborted',tx.error.name):Error('Storage transaction aborted'));
+  tx.onerror=()=>reject(tx.error?.name?new DOMException('Storage transaction failed',tx.error.name):Error('Storage transaction failed'));
 });
 const aad=(id:string)=>new TextEncoder().encode('InternetReceipt:1:'+id);
 async function seal(key:CryptoKey,id:string,value:unknown):Promise<Sealed>{
@@ -182,28 +195,35 @@ export class Repository {
       const opening=indexedDB.open(this.name,DB_VERSION);
       let blocked=false;
       opening.onupgradeneeded=()=>{opening.result.createObjectStore('sealed');};
-      opening.onblocked=()=>{blocked=true;reject(Error('Storage upgrade blocked'));};
-      opening.onerror=()=>reject(Error('Storage unavailable'));
+      opening.onblocked=()=>{blocked=true;this.connection=null;reject(Error('Storage upgrade blocked'));};
+      opening.onerror=()=>{this.connection=null;reject(Error('Storage unavailable'));};
       opening.onsuccess=()=>{
-        if(blocked){opening.result.close();return;}
+        if(blocked){opening.result.close();this.connection=null;return;}
         opening.result.onversionchange=()=>{opening.result.close();this.connection=null;};
         resolve(opening.result);
       };
     });
     return this.connection;
   }
-  async read():Promise<Snapshot>{
+  async read(includeRecovery=true,createKey=true):Promise<Snapshot>{
     const db=await this.db();
     const tx=db.transaction('sealed','readonly');
     const done=complete(tx),store=tx.objectStore('sealed');
-    const [meta,key,control,count,recovered]=await Promise.all([
+    const [meta,key,control,recovered]=await Promise.all([
       request<Meta|undefined>(store.get('meta')),request<CryptoKey|undefined>(store.get('key')),
-      request<Sealed|undefined>(store.get('control')),request(store.count()),request<Sealed|undefined>(store.get('recovery')),done,
+      request<Sealed|undefined>(store.get('control')),
+      includeRecovery?request<Sealed|undefined>(store.get('recovery')):Promise.resolve(undefined),
     ]);
-    if(count===0){
-      const newKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-      return {revision:0,key:newKey,state:initial()};
+    if(!meta&&!key&&!control){
+      const count=await request(store.count());
+      await done;
+      if(count===0){
+        const newKey=createKey?await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']):(undefined as unknown as CryptoKey);
+        return {revision:0,key:newKey,state:initial(),loadedDays:new Map()};
+      }
+      throw Error('Storage integrity failure');
     }
+    await done;
     if(!meta||meta.schema!==1||!integer(meta.revision)||!key||key.extractable||key.algorithm.name!=='AES-GCM'||!control)throw Error('Storage integrity failure');
     let state=await unseal(key,'control',control);
     const legacy=record(state)&&state.schema===1&&keys(state,'schema rules consent status zone idle audio exclusions version generation nonce watermark cursor recent refs');
@@ -233,13 +253,15 @@ export class Repository {
     if(!validState(state))throw Error('Unsupported or invalid control');
     // Users without a previous badge setting receive the default after tracking consent.
     if(legacy||beforeReminder||prior)state.features.badge=state.consent===1;
-    const snapshot:Snapshot={revision:meta.revision,key,state};
+    const snapshot:Snapshot={revision:meta.revision,key,state,loadedDays:new Map()};
     if(recovered!==undefined){
       const recovery=await unseal(key,'recovery',recovered);
       if(!state.consent||!validRecovery(recovery))throw Error('Invalid recovered receipt');
       snapshot.recovery=recovery;
+      snapshot.loadedRecovery=recovery;
     }
-    if(legacy||beforeReminder||prior||wasV4){
+    const legacyCursor=!!state.cursor&&state.cursor.gapMs===undefined;
+    if(legacy||beforeReminder||prior||wasV4||legacyCursor){
       const days=state.cursor?await this.days(snapshot,[state.cursor.date]):{};
       for(const day of Object.values(days))day.partial=true;
       state.cursor=null;state.recent=[];state.generation++;
@@ -258,10 +280,12 @@ export class Repository {
       Promise.all(ids.map(d=>request<Sealed>(store.get(snapshot.state.refs[d]!)))),done]);
     if(meta.revision!==snapshot.revision)throw new StaleRevision('Stale revision');
     const result:Days={};
+    snapshot.loadedDays??=new Map();
     await Promise.all(ids.map(async(d,i)=>{
       const value=await unseal(snapshot.key,'day:'+snapshot.state.refs[d],records[i] as Sealed);
       if(!validDay(value,d))throw Error('Invalid day');
       value.mixed??=value.partial||!value.coverage.every(Boolean);
+      snapshot.loadedDays!.set(d,JSON.stringify(value));
       result[d]=value;
     }));
     return result;
@@ -290,6 +314,11 @@ export class Repository {
       const days=await this.days(snapshot,dates);
       for(const d of Object.values(days))snapshot.pending[d.date]=summarize(d);
     }
+    // Focus details live in encrypted control, so their expiry can change the
+    // snapshot without removing a separate IndexedDB record.
+    const firstDetail=addDates(today,1-s.retention);
+    snapshot.maintenanceChanged||=[s.focus.session,s.focus.slip,s.focus.completion]
+      .some(item=>item?.dates.some(date=>date<firstDetail));
     const removed=prune(s,today,now);
     if(snapshot.recovery&&snapshot.recovery.date<addDates(today,1-s.retention)){
       delete snapshot.recovery;removed.push('recovery');
@@ -298,15 +327,20 @@ export class Repository {
     return removed;
   }
   async commit(snapshot:Snapshot,days:Days,removed:string[],guard=()=>true){
-    const {state,key,revision}=snapshot;
+    const {state,revision}=snapshot;
+    const key=snapshot.key??(snapshot.key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']));
     const create=revision===0;
+    const loadedDays=snapshot.loadedDays??(snapshot.loadedDays=new Map());
+    const dirtyDays:{day:Day;json:string}[]=[];
     for(const day of Object.values(days)){
       if(!validDay(day,day.date))throw Error('Invalid day');
       state.refs[day.date]??=crypto.randomUUID();
+      const json=JSON.stringify(day);
+      if(json!==loadedDays.get(day.date))dirtyDays.push({day,json});
     }
     const pending=snapshot.pending??{};
     if(snapshot.today&&state.archiveStart){
-      for(const day of Object.values(days))if(day.date>=state.archiveStart&&day.date>=addDates(snapshot.today,-399)&&day.date<snapshot.today)pending[day.date]=summarize(day);
+      for(const {day} of dirtyDays)if(day.date>=state.archiveStart&&day.date>=addDates(snapshot.today,-399)&&day.date<snapshot.today)pending[day.date]=summarize(day);
     }
     const archived=await Promise.all(Object.values(pending).filter(d=>state.archiveStart&&d.date>=state.archiveStart).map(async d=>{
       if(!validSummary(d,d.date))throw Error('Invalid summary');
@@ -314,12 +348,13 @@ export class Repository {
       return [id,await seal(key,'summary:'+id,d)] as const;
     }));
     if(!validState(state))throw Error('Invalid control');
-    const entries=await Promise.all(Object.values(days).map(async d=>{
-      const id=state.refs[d.date];return [id,await seal(key,'day:'+id,d)] as const;
+    const entries=await Promise.all(dirtyDays.map(async({day})=>{
+      const id=state.refs[day.date];return [id,await seal(key,'day:'+id,day)] as const;
     }));
     const recovery=snapshot.recovery;
-    if(recovery&&(!state.consent||!validRecovery(recovery)))throw Error('Invalid recovered receipt');
-    const sealedRecovery=recovery?await seal(key,'recovery',recovery):null;
+    const recoveryChanged=!!recovery&&recovery!==snapshot.loadedRecovery;
+    if(recoveryChanged&&(!state.consent||!validRecovery(recovery)))throw Error('Invalid recovered receipt');
+    const sealedRecovery=recoveryChanged?await seal(key,'recovery',recovery):null;
     const control=await seal(key,'control',state);
     if(!guard())return false;
     const db=await this.db(),tx=db.transaction('sealed','readwrite'),done=complete(tx),store=tx.objectStore('sealed');
@@ -343,7 +378,11 @@ export class Repository {
       throw error;
     }
     snapshot.revision++;
-    snapshot.pending={};
+    snapshot.pending={};snapshot.maintenanceChanged=false;
+    for(const {day,json} of dirtyDays)loadedDays.set(day.date,json);
+    for(const date of [...loadedDays.keys()])if(!state.refs[date])loadedDays.delete(date);
+    if(sealedRecovery)snapshot.loadedRecovery=recovery;
+    if(removed.includes('recovery'))delete snapshot.loadedRecovery;
     return true;
   }
   async reset(){

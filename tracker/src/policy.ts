@@ -112,6 +112,14 @@ export type Slip={id:string;key:string;action:Action;inline:boolean;minutes:numb
 export type Listing={key:string;minutes:number;mode:Mode;ask:boolean;limit:number;used:number};
 export type Directory={date:string;generation:number;partial:boolean;sites:Listing[]};
 
+export function retireFocusBinding(f:Features,session:FocusSession|null):boolean{
+  const b=f.pending;
+  if(!b||b.action!=='Focus')return false;
+  if(session&&session.phase==='focus'&&!session.paused&&session.policy!=='timer'&&session.revision===b.revision&&!focusAllowsSite(session,b.key))return false;
+  f.pending=null;
+  return true;
+}
+
 // The sampled destination wins. A departure may finish accounting for another key.
 export function arbitrate(f:Features,d:Day|undefined,target:{site:string;tab:number;window:number}|null,focusSession:FocusSession|null=null){
   const key=target?.site,r=key?f.rules[key]:undefined;

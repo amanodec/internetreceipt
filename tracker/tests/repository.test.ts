@@ -211,3 +211,25 @@ it('upgrades an earlier 4-key schema-5 focus state in place without losing an ac
   expect(upgraded.state.focus).toEqual({...legacyFocus,autoOpen:true,completion:null});
   expect((await repo.read()).revision).toBe(upgraded.revision);
 });
+
+it('migrates an active legacy cursor without replaying it or losing committed totals', async () => {
+  const name=crypto.randomUUID(),repo=new Repository(name),snapshot=await repo.read();
+  const clock=Date.UTC(2026,11,19,9),today='2026-12-19';
+  const state=snapshot.state;
+  state.consent=1;state.status='on';state.zone='UTC';state.nonce=crypto.randomUUID();state.watermark=clock;
+  const day=newDay(today,state.version);
+  day.sites['example.com']={ms:10000,visits:1};day.buckets[36]=10000;day.longest=10000;
+  day.partial=false;
+  await repo.commit(snapshot,{[today]:day},[]);
+  const legacyCursor={end:clock,candidate:{site:'example.com',window:1,tab:2,sound:false},mode:'active',
+    soundSince:null,date:today,stretch:10000,visited:true,coverageStart:clock-10000};
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('InternetReceipt:1:control'),tagLength:128},
+    snapshot.key,new TextEncoder().encode(JSON.stringify({...state,cursor:legacyCursor,recent:[{key:'open:2',at:clock}]})));
+  await rawEdit(name,store=>store.put({iv,bytes},'control'));
+  const migrated=await repo.read();
+  expect(migrated.revision).toBe(snapshot.revision+1);
+  expect(migrated.state).toMatchObject({status:'on',watermark:clock,cursor:null,recent:[],nonce:state.nonce});
+  expect((await repo.days(migrated,[today]))[today]).toMatchObject({partial:true,sites:day.sites,buckets:day.buckets});
+  expect((await repo.read()).revision).toBe(migrated.revision);
+});

@@ -23,7 +23,7 @@ export interface ReminderPort {
   schedule(when:number|null,preserveDue?:number):Promise<void>;
   gentle?(show:boolean):Promise<void>;
   indicator(show:boolean,title?:string):Promise<void>;
-  openPopup(idle:number,current:()=>boolean):Promise<void>;
+  openPopup(idle:number,current:()=>boolean|Promise<boolean>):Promise<void>;
   clearLegacy?():Promise<void>;
   revoke():Promise<void>;
 }
@@ -57,14 +57,14 @@ export class ChromeReminder implements ReminderPort {
     this.shown=show;
     this.shownTitle=nextTitle;
   }
-  async openPopup(idle:number,current:()=>boolean){
-    if(typeof chrome.action.openPopup!=='function'||!current())return;
+  async openPopup(idle:number,current:()=>boolean|Promise<boolean>){
+    if(typeof chrome.action.openPopup!=='function'||!await current())return;
     // Never select a window or move a tab. Only a freshly verified active website
     // may receive an automatic popup; the durable indicator is the fallback.
     const contexts=await chrome.runtime.getContexts({contextTypes:[chrome.runtime.ContextType.POPUP]});
-    if(contexts.length||!current())return;
+    if(contexts.length||!await current())return;
     const sample=await this.sample(idle);
-    if(sample.idle==='active'&&sample.candidate&&current())await chrome.action.openPopup({windowId:sample.candidate.window});
+    if(sample.idle==='active'&&sample.candidate&&await current())await chrome.action.openPopup({windowId:sample.candidate.window});
   }
   async revoke(){
     if(await chrome.permissions.contains({permissions:['notifications']})&&!await chrome.permissions.remove({permissions:['notifications']}))throw Error('Notification grant could not be removed');

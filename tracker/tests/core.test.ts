@@ -71,11 +71,11 @@ describe('accounting traces', () => {
       const sound={...A,sound:true};
       r.sample(0,sound); r.sample(60,sound); r.sample(120,sound);
       r.sample(180,sound,'idle',{kind:'idle'}); r.sample(240,sound,'idle');
-      r.sample(300,A,'idle',{kind:'tab',tab:1});
+      r.sample(300,A,'idle',{kind:'tab',tab:1,sound:true});
       expect(r.sum()).toBe(enabled?300000:180000);
       expect(r.days['2026-12-17']!.audio).toBe(enabled?120000:0);
     }
-    const r=run(); r.sample(0,{...A,sound:true},'idle'); r.sample(2,A,'idle',{kind:'tab',tab:1});
+    const r=run(); r.sample(0,{...A,sound:true},'idle'); r.sample(2,A,'idle',{kind:'tab',tab:1,sound:true});
     expect(r.sum()).toBe(0);
   });
   it('splits midnight and DST by actual elapsed time', () => {

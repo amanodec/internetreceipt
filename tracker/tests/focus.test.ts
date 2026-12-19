@@ -640,13 +640,13 @@ it('coexists cleanly with the daily receipt reminder indicator and paused tracki
   await coord.command({ kind: 'focusAcknowledge' });
   expect(reminder.shown).toBe(false);
 
-  // Reverse: pausing tracking clears daily reminder but preserves Focus completion while paused.
+  // Reverse: pausing tracking clears daily reminder and suppresses auto-popup while keeping Focus completion dot.
   await coord.command({ kind: 'focusStart', focusMinutes: 5, breakMinutes: 0, policy: 'timer', list: [] });
   await coord.command({ kind: 'pause' });
   browser.clock += 5 * MINUTE;
   await coord.deadlineAlarm(browser.clock);
   expect(reminder.shown).toBe(true);
-  expect(reminder.attempts).toBe(3);
+  expect(reminder.attempts).toBe(2);
   await coord.command({ kind: 'delete', date: today });
   expect(reminder.shown).toBe(false);
 });

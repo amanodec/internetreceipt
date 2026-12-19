@@ -16,13 +16,14 @@ const difference=(ms:number)=>ms===0?'Same estimated time':`${duration(Math.abs(
 const sum=(values:number[])=>values.reduce((a,b)=>a+b,0);
 const complete=(day:Day|undefined,zone:string)=>!!day&&day.coverage.every(Boolean)&&!day.partial&&!offsetChanges(day.date,zone);
 export function weekComparison(current:Day[],previous:Day[],start:string,today:string,cutoff:number,zone:string){
-  let delta=0;const versions=new Set<number>();
+  let delta=0;const versions=new Set<number>();const semantics=new Set<number>();
   for(let i=0;i<7;i++){
     const date=addDates(start,i);if(date>today)break;
     const day=current.find(d=>d.date===date),prior=previous.find(d=>d.date===addDates(date,-7));
     if(!day||!prior)return null;
     versions.add(day.version);versions.add(prior.version);
-    if(versions.size!==1)return null;
+    semantics.add(day.semantics??1);semantics.add(prior.semantics??1);
+    if(versions.size!==1||semantics.size!==1)return null;
     if(date===today){
       const matched=compare(day,prior,cutoff,zone);
       if(!matched)return null;
@@ -46,7 +47,7 @@ export function foldPeriod(kind:Period['kind'],date:string,today:string,days:Day
     Array.from({length:7},(_,i)=>{const day=included.find(d=>d.date===addDates(date,i));return day?total(day):null;});
   const ongoing=end>=today;
   const expected=kind==='day'?1:Array.from({length:7},(_,i)=>addDates(date,i)).filter(d=>d<=today).length;
-  const partial=included.length<expected||included.some(d=>d.date===today?d.partial:!complete(d,zone))||new Set(included.map(d=>d.version)).size>1;
+  const partial=included.length<expected||included.some(d=>d.date===today?d.partial:!complete(d,zone))||new Set(included.map(d=>d.version)).size>1||new Set(included.map(d=>d.semantics??1)).size>1;
   const label=kind==='day'?dateText(date):new Intl.DateTimeFormat('en',{dateStyle:'long',timeZone:'UTC'}).formatRange(new Date(date+'T00:00:00Z'),new Date(end+'T00:00:00Z'));
   const recordedDates=included.length,activeDates=included.filter(d=>total(d)>0).length;
   const coverage=!recordedDates?'No record':`${kind==='week'?`${recordedDates} of ${expected} dates recorded · `:''}${ongoing?'In progress':partial?'Partial coverage':'Complete coverage'}${ongoing&&partial?' · Some time may be missing':''}`;

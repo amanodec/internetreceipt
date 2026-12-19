@@ -1,3 +1,60 @@
+# Final engineering hardening pass · 19 December 2026
+
+**Private build 0.6.0.** The follow-up audit was addressed in the scope of [IMPROVEMENTS.md §14](../IMPROVEMENTS.md#14--final-engineering-hardening-pass-19-december-2026). Reproduced the recovery-only alarm loss, the concurrent session load error, the Focus-only expiry omission and a queued source-navigation race observed in the packaged Mindful helper. These now pass targeted regression tests. Clock validation covers cold worker startup, forward discontinuity, rollback, held permit recovery, sample/transaction revalidation and clock-gated quota repair. A temporary site-free forward-clock timestamp in trusted session storage carries the confirmation wait through worker recycling. Explicit Pause/Reset and a closed permit remain effective. The clock warning copy covers forward changes as well as rollback.
+
+- `npm run typecheck`, `npm test` (**195/195 tests across 17 files**) and `npm run build` passed. The WXT production build retained the existing chunk-size and Lucide directive warnings.
+- Exact private artifact `.output/chrome-mv3/`. All 44 production-file hashes were recorded and rechecked after the browser runs. The sorted relative-path SHA-256 digest list (each line `<sha256>  <relative-path>\n`) has SHA-256 `51a489ba15b6be3cd8e16a001f1756e018c408e09bb560f39824857526b1eeb3`.
+- `background.js` SHA-256 `7ede45247a98a79e43020f16608baf7b2c6c440753d9688ab5e914eabf983e41`. `manifest.json` SHA-256 `795b68860e8088e9385d175594de3d02185b677a23e1f290c2ae2085f363e3a7`, byte-identical to the prior build. Five required permissions (`tabs`, `idle`, `storage`, `alarms`, `favicon`), optional `notifications` for Gentle, `incognito: not_allowed`, `connect-src 'none'`, Chromium 120 minimum. No dependency, schema, protocol, checkpoint, maximum-gap or grouping change in this pass.
+- Local ZIP `.output/internetreceipt-private-0.6.0-hardening.zip`, 44 files and 1,262,953 bytes, SHA-256 `2ad84f47483e75ac67d0498f6f3b15f0ab1cc9a190fc17d3914c15d88694292a`. ZIP CRC and all entry bytes matched the tested unpacked directory. The earlier 0.6.0 ZIP remains separately available.
+- Replayed the prior fingerprint-guarded synthetic bundle harness against the new worker after identifying its matching compiled classes. T1 zero browsing queries while paused; T2 11,000 ms survived deadline and the permit stayed on; T3 10,000 ms survived the queued lock/unlock; T4 65,000 ms and one visit; T5 unexplained switch gave A=10,000 ms and B=10,000 ms; T8 226,500 ms with first-quarter coverage false.
+
+### Packaged browser verification
+
+Runs on the exact final artifact used new synthetic disposable Brave and/or Chrome for Testing profiles according to each existing script. The reported browser user-agent used Chromium 159. The default execution sandbox blocked the browser process at launch; the subsequent disposable runs used authorized browser execution. No ordinary profile was accessed or updated.
+
+| Script | Final artifact result |
+| --- | --- |
+| `control-check.py` | Passed in both browsers including optional screenshot capture. Mindful grant and draft preservation, Strict re-entry and helper reuse, visit skip cleanup, contextual Gentle notice, receipt direct routes, Settings reflow, date deletion and cross-view invalidation. Earlier pre-final Chrome runs reached a stale Mindful helper; a diagnostic showed the active helper with no pending binding and the queued source-navigation trace reproduced the issue. The final source-invalidation regression and both packaged controls passed. |
+| `priority2-check.py` | Passed in Brave including Focus policy, timer, break, paused tracking and valuation public-print checks. |
+| `focus-completion-check.py` | Passed in Brave for Focus and break completion, popup/indicator, chime and sleep/restart/opt-out cases. |
+| `foreground-check.py` | Passed in both browsers for synthetic draft retention, active tab verification, helper reuse and window race. |
+| `badge-check.py` and `badge-popup-check.py` | Passed in both browsers. Preference preservation on restart, daily site switching, pause/resume, headless ambiguous focus clearing, 12 popup dismissals per browser plus six seconds-badge dismissals and site-switch/pause cases. |
+| `reminder-check.py` | Passed in Brave on isolated rerun. The first final run timed out waiting for the exact literal 1m badge after a real alarm wait that may exceed one minute. Updated the script to require a correctly formatted cumulative minute badge consistent with freshly accepted time. The rerun observed 2m with two accepted whole minutes after dismissal and again after viewing. Generic automatic invitation, persisted indicator, deliberate receipt view, cancellation, unchanged source draft, one-shot advancement and zero extension-origin HTTP(S) events passed. |
+| `sharing-check.py` | Passed in Brave. 27 day + 27 weekly + 9 personality-only PNG preview/download combinations, confirmed names/exclusions, hidden-name byte invariance, generation/stale cases, native mock and cancellation, 360 px layout. No extension-origin HTTP(S) events. |
+| `native-share-check.py` | Passed headed Brave with a fictional PNG. File sharing supported; chooser was opened and dismissed, reporting `AbortError`, with no target selected. |
+| `favicon-check.py` | Passed in isolated permission variants and the unmodified final package, including warm/alias/cold fallback/offline favicon, hourly tooltip and no extension-origin HTTP(S) events. The toolbar target was unavailable through Playwright in that run; the overview icon was verified. |
+| `site-directory-check.py` | Passed in both browsers for saved rules, edit/add/remove, exclusion, direct route and narrow layout. |
+| `upgrade-check.py` | Passed in both browsers, using unpacked 0.5.6 as the baseline. The final reader preserved the encrypted synthetic paused minute and the prior reader failed closed on the upgraded schema. |
+| `reminder-grant-check.py` | Passed in Brave in two synthetic 0.5.6 prior-grant profiles. Preserved the saved minute and reminder preferences; removed unused notification grant and preserved the independently enabled Gentle grant. The harness prints its historical 0.5.7 migration label; the destination was the final `.output/chrome-mv3/` package. |
+| `reminder-reload-check.py` | Passed in Brave with the 0.5.7 fixture ZIP, `IR_FRESH_WORKER=1 IR_LOST_PERMIT=1`. Current worker protocol, preserved encrypted minute and reminder preference, recovered to paused with closed permit, explicit Resume restored scheduling. The harness clears only the closed disposable profile's worker cache. |
+| `brave-smoke.mjs` | Passed the full run without `IR_QUICK`. The first pre-final run revealed the stale exact-nonce-only session storage assertion; the corrected audit verifies the approved bounded integer ID arrays and rejects unauthorized keys or invalid values. Observed natural worker suspension, 36,308 ms elapsed / 36,229 ms added in the controlled foreground trace, 376 px actual popup, safe PNG, weekly scenes, prospective archive enable/erase, date deletion, reset to zero records, damaged-key reset and zero extension-origin HTTP(S) events. |
+
+**Remaining real-world gates.** All results are synthetic, disposable-profile checks. Warm clock holds and cold confirmation cannot authenticate a consistently incorrect offline system date, and a future watermark from a previously accepted bad date requires catch-up. The 90 s conservative gap rule still allows short unobserved matching-endpoint sleep to be credited when contrary events are missing; event bursts can discard a valid but unverified tail. Alarm coalescing, device sleep, actual macOS Spaces/focus transitions, muted/background media, real disk pressure, ordinary in-place upgrades, energy/latency and Chrome 120 remain open. Follow the [final real-world testing checklist](../IMPROVEMENTS.md#final-real-world-testing-checklist). No Phase 5, public release, ordinary-profile installation or external sharing was performed.
+
+---
+
+# Tracking engine audit remediation (P0, P1, P2) · 19 December 2026
+
+Following owner approval of the [IMPROVEMENTS.md](../IMPROVEMENTS.md) roadmap, implemented P0 (`P0-A`, `P0-B`, `P0-C`), P1 (`P1-A` through `P1-F`), and P2 (`P2-A`, `P2-B`, `P2-C`) in controlled phases, writing failing reproduction tests first for every confirmed defect before applying fixes. **`P3-A` (30 s checkpoint evaluation) was intentionally not implemented** pending separate approval; the 60 s checkpoint period and 90 s max gap remain intact. No new dependencies, manifest permissions (`tabs`, `idle`, `storage`, `alarms`, `favicon`, optional `notifications`), UI redesigns, or network paths (`connect-src 'none'`) were introduced.
+
+- **Automated verification:** `npm run typecheck`, `npm test` (**156/156 tests across 17 files**, adding permanent regression suites [p0.test.ts](tests/p0.test.ts), [p1.test.ts](tests/p1.test.ts), and [p2.test.ts](tests/p2.test.ts)), and `npm run build` all passed after the final edit.
+  - Built bundle provenance: `.output/chrome-mv3/background.js` SHA-256 `107206e17eded3ce1dcaa564668cc5bd39e3815135309a0906e8c081a316c2a6`, `.output/chrome-mv3/manifest.json` SHA-256 `795b68860e8088e9385d175594de3d02185b677a23e1f290c2ae2085f363e3a7`.
+- **Production bundle counterexamples (`background.js` `107206e1…`):**
+  - `T1` (paused Focus completion): `[]` (`0` browser/popup queries; `status: 'paused'`, `permit: false`).
+  - `T2` (pending Focus binding at 60 s deadline): completed atomically at revision 8 (`[true, 'on', 8, undefined, 11000, 1, false]`), kept tracking permit `true`, continued tracking cleanly at revision 9.
+  - `T3` (`lock` → `badgePreference` → `active`): `[true, 'on', 7, undefined, 10000, 1, false]` (`0` ms credited across lock).
+  - `T4` (overlapping `tab(55)` background pair): `[true, 'on', 4, undefined, 65000, 1, false]` (`65,000` ms, `1` visit).
+  - `T8` (`450 × 1.5 s` lagged `refresh` reads in Q0): `[true, 'on', 452, undefined, 226500, 1, false]` (`226,500` ms preserved, `coverage[0]: false`).
+- **Before-and-after §8 / T11 operation counts & write amplification (`365 × 250` with `399` summaries, `fake-indexeddb` + Web Crypto):**
+  - `1 steady refresh` (no recovery): `7 gets, 1 count, 3 puts (51,425 B), 2 dec, 2 enc` → `6 gets, 0 counts, 3 puts (51,488 B), 2 dec, 2 enc`.
+  - `1 steady refresh` (**with recovery**): `8 gets, 1 count, 4 puts (51,610 B), 3 dec, 3 enc` → `6 gets, 0 counts, 3 puts (51,488 B), 2 dec, 2 enc`.
+  - `24 sequential tab(99)` updates: `168 gets, 24 counts, 72 puts (1,234,216 B), 48 dec, 48 enc, 24 samples` → **`0` across all metrics**.
+  - `50 simultaneous tab(99)` updates (with recovery): `350 gets, 50 counts, 200 puts (2,570,647 B), 150 dec, 150 enc, 50 samples` → **`0` across all metrics**.
+  - `50 simultaneous plain refresh` calls (with recovery): coalesced to **`6 gets, 0 counts, 3 puts (51,489 B), 2 dec, 2 enc, 1 sample`**.
+- **Real browser & macOS verification (still required before relying on launch readiness):** Disposable Brave on macOS and Chrome stable/120 checks for `T1`–`T13` in [IMPROVEMENTS.md §12–13](../IMPROVEMENTS.md#13-post-remediation-verification-19-december-2026) (multi-window/split-view, macOS lock/sleep, natural worker suspension, wrong-period alarm repair, 30-minute active trace `<= 2%` error, 3-hour quiet/busy power/CPU/RSS profiling, offline netlog).
+
+---
+
 # Internet Fingerprint removal · 19 December 2026
 
 - Removed the Internet Fingerprint feature entirely at the owner’s request: deleted `tracker/src/fingerprint.ts` and `tracker/tests/fingerprint.test.ts`, removed the `'fingerprint'` print mode, canvas renderer, and `Make fingerprint` UI/eligibility actions from `projection.ts`, `print.ts`, `share.tsx`, and `ui.tsx`, updated `tracker/scripts/priority2-check.py`, and aligned the specifications, privacy documentation, roadmap, and contributor instructions (`AGENTS.md`, `README.md`, `SPEC.md`, `PRIORITY-2.md`, `DESIGN.md`, `ARCHITECTURE.md`, `PRIVACY.md`, `ROADMAP.md`, `tracker/README.md`).

@@ -126,7 +126,11 @@ it('freezes and reports a clock rollback without sampling or showing possibly ex
   const before=browser.queries;
   browser.clock-=1000;
   expect(await c.command({kind:'read'})).toEqual({ok:false,error:'clock'});
-  expect(browser.queries).toBe(before);expect(browser.permitted).toBe(false);
+  expect(browser.queries).toBe(before);expect(browser.permitted).toBe(true);
+  browser.clock+=2000;
+  const recovered=await c.command({kind:'read'});
+  expect(recovered.ok&&recovered.report?.status).toBe('on');
+  expect((recovered.ok&&recovered.report?.day?.sites['example.com']?.ms)||0).toBe(0);
 });
 
 it('keeps enabled status and explains lost focus without adding an uncertain interval',async()=>{
