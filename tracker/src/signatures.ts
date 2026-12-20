@@ -18,14 +18,14 @@ const seen = new Set<string>();
 const still = '(prefers-reduced-motion: reduce), (forced-colors: active), print';
 
 export const present:Presentation = (surface,id)=>{
-  if(seen.has(surface)||document.visibilityState!=='visible'||!document.hasFocus()||matchMedia(still).matches)return;
   const paper=surface==='receipt';
+  if((!paper&&seen.has(surface))||document.visibilityState!=='visible'||!document.hasFocus()||matchMedia(still).matches)return;
   const target=document.querySelector<HTMLElement>(paper?'.private-receipt-col > .paper':surface==='weekly'?'.scene-2 .art':'.aside-character .art');
   if(!target||(!paper&&!id))return;
   const box=target.getBoundingClientRect();
   if(!box.width||box.top<0||box.top>=innerHeight-48||(!paper&&box.bottom>innerHeight))return;
 
-  seen.add(surface);
+  if(!paper)seen.add(surface);
   const controller=new AbortController(),{signal}=controller;
   const layer=document.createElement('span');
   layer.setAttribute('aria-hidden','true');

@@ -6,14 +6,12 @@
   --motion-selection: 160ms cubic-bezier(.22,.75,.25,1);
   --motion-open: 150ms cubic-bezier(.16,1,.3,1);
   --control-tint: color-mix(in srgb, var(--ink) 6%, var(--canvas));
-  --control-press: color-mix(in srgb, var(--ink) 12%, var(--canvas));
   --warning-tint: color-mix(in srgb, var(--warn) 9%, var(--canvas));
 }
 
 /* Fixed stocks keep their own contrast regardless of the surrounding theme. */
 .paper {
   --control-tint: #eeece4;
-  --control-press: #e2dfd5;
   --warning-tint: #f5e8df;
 }
 .weekly-scene {
@@ -24,12 +22,10 @@
   --edge: #817e74;
   --focus: #204cb3;
   --control-tint: #eae7dc;
-  --control-press: #dedace;
 }
 .scene-0 {
   --canvas: #ddf568;
   --control-tint: #d2eb58;
-  --control-press: #c2da49;
 }
 .scene-3 { --canvas: #edebe2; }
 .scene-2 {
@@ -40,7 +36,6 @@
   --edge: #898880;
   --focus: #93b5ff;
   --control-tint: #30302c;
-  --control-press: #42423c;
 }
 
 :where(button, a[href], summary, select, input:is([type=checkbox], [type=radio], [type=date], [type=time], [type=range]), label:has(:is(select,input:is([type=checkbox],[type=radio],[type=date],[type=time],[type=range])))) {
@@ -88,22 +83,14 @@ button:disabled svg { transition: none; translate: none; }
     background-color: var(--control-tint);
   }
 }
-button:enabled:not(.text-btn,.text-button,.brand-link,.site-name,.exclude-site,.plot-column,.segment,.sample-step-tab,.tour-index-item,nav button):active {
-  transition: box-shadow var(--motion-press), background-color var(--motion-press);
-  background-color: var(--control-press);
-  box-shadow: inset 0 2px 0 1px color-mix(in srgb, var(--ink) 26%, transparent);
-}
 button.primary:enabled:active {
+  transition: box-shadow var(--motion-press), background-color var(--motion-press);
   background-color: #c5de4e;
   box-shadow: inset 0 2px 0 1px #171717;
 }
 button.danger {
   color: var(--warn);
   border-color: var(--warn);
-}
-button.danger:enabled:active {
-  background-color: var(--warning-tint);
-  box-shadow: inset 0 2px 0 1px var(--warn);
 }
 
 /* Underlined utilities and the wordmark acknowledge without a moving target. */
@@ -120,7 +107,6 @@ button.danger:enabled:active {
 }
 :is(button.text-btn, button.text-button, button.site-name, button.exclude-site, button.brand-link):enabled:active,
 a[href]:active {
-  background-color: var(--control-press);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -165,7 +151,6 @@ select:focus-visible {
 }
 .select-control:has(select:enabled:focus-visible) .select-chevron { color: var(--ink); }
 .select-control:has(select:disabled) .select-chevron { opacity: .65; }
-.select-control select:enabled:active { background-color: var(--control-press); }
 :is(input:not([type=checkbox],[type=radio],[type=range]), textarea):enabled:active { border-color: var(--ink); }
 input:is([type=checkbox],[type=radio]):enabled:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 input[type=date]:enabled::-webkit-calendar-picker-indicator,
@@ -275,8 +260,6 @@ label:not(.segmented label):has(> input:is([type=checkbox],[type=radio]):disable
   .page-header nav button:enabled:hover { color: var(--ink); }
   .page-header nav button:enabled:not([aria-current]):hover::after { transform: scaleX(.45); }
 }
-.page-header nav button:enabled:active,
-.settings-nav button:enabled:active { background-color: var(--control-press); }
 .settings-nav button {
   position: relative;
 }
@@ -321,15 +304,12 @@ details[open] > summary::before { transform: rotate(45deg) translateY(-2px); }
 @media (hover: hover) {
   summary:hover { color: var(--ink); background-color: var(--control-tint); }
 }
-summary:active { background-color: var(--control-press); }
 
 /* Small inspection controls retain exact proportions and existing tooltips. */
 @media (hover: hover) {
   .plot-column:enabled:hover { background-color: var(--hair); }
 }
 .plot-column:enabled:focus-visible { background-color: var(--hair); }
-.plot-column:enabled:active { box-shadow: inset 0 0 0 1px var(--ink); }
-.contributor-strip button:enabled:active { box-shadow: inset 0 0 0 2px var(--ink); }
 
 /* Pending is explicit, still, and distinct from unavailable. The native
    disabled attribute remains the activation/duplicate-submission fence. */

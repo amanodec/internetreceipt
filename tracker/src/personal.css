@@ -2880,8 +2880,8 @@ textarea{font:inherit;color:inherit}
 .report-status{min-height:24px;margin:8px 0 12px}
 .private-receipt-col>.report-status{margin-top:0}
 .period-nav .date-stepper{overflow:visible}
-.period-picker{position:relative;display:flex;align-items:center;min-width:0}
-.calendar-trigger{border:0;border-radius:0;background:transparent;font:500 .8125rem/1.35 var(--mono);padding:8px 12px;min-height:42px;max-width:260px;white-space:normal}
+.period-picker{position:relative;display:flex;align-items:center;flex:1 1 auto;min-width:0}
+.calendar-trigger{border:0;border-radius:0;background:transparent;font:500 .8125rem/1.35 var(--mono);padding:8px 12px;min-height:42px;flex:1 1 auto;max-width:none;white-space:normal}
 .calendar-panel{position:absolute;z-index:10;inset-block-start:calc(100% + 9px);inset-inline-start:0;width:320px;max-width:calc(100vw - 48px);padding:14px;background:var(--surface);border:1px solid var(--edge);border-radius:8px;box-shadow:0 8px 28px #0002;animation:calendar-settle 160ms ease-out}
 .calendar-heading{display:flex;align-items:center;gap:4px;margin-bottom:10px}
 .calendar-heading strong{flex:1;text-align:center;font-size:.875rem}

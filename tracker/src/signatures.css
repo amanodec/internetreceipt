@@ -15,7 +15,7 @@
     linear-gradient(-45deg, transparent 50%, #eeeadd 0) 0 bottom/14px 8px repeat-x,
     linear-gradient(#d2cec1, #eeeadd) top/100% 8px no-repeat;
   transform-origin: right bottom;
-  animation: retract 260ms ease-in both;
+  animation: retract 700ms ease-in both;
 }
 .releasing::before {
   transform-origin: right bottom;
@@ -24,7 +24,7 @@
     linear-gradient(135deg,transparent 50%,var(--canvas) 0) 0 0/14px 8px repeat-x,
     linear-gradient(225deg,transparent 50%,var(--canvas) 0) 0 0/14px 8px repeat-x,
     linear-gradient(var(--canvas),var(--canvas)) 0 7px/100% 14px no-repeat;
-  animation: peel 520ms both;
+  animation: peel 1400ms both;
 }
 @keyframes retract {
   0% { transform: translateY(-1px); }
@@ -56,7 +56,7 @@
   width: 100%;
   top: 0;
   right: 0;
-  animation: travel 390ms 55ms cubic-bezier(.38,.02,.48,1) both;
+  animation: travel 1050ms 150ms cubic-bezier(.38,.02,.48,1) both;
 }
 .curl::before { background: radial-gradient(ellipse 18px 50% at 58% 50%,var(--cast),transparent); }
 .curl::after {
@@ -66,7 +66,7 @@
   border-left: 1px solid var(--hair);
   mask-image: linear-gradient(transparent,#000 28% 72%,transparent);
 }
-.curl.right::before, .curl.right::after { animation-delay: 95ms; }
+.curl.right::before, .curl.right::after { animation-delay: 255ms; }
 .curl.right::after { background: linear-gradient(90deg,#dfdacb,var(--canvas) 80%); }
 @keyframes travel {
   from { transform: translateY(-102%); }
@@ -76,7 +76,7 @@
   inset: 0;
   box-shadow: -9px 9px 14px -8px var(--cast), 9px 12px 15px -9px var(--cast);
   mask-image: linear-gradient(transparent,#000 10%,#000 80%,transparent);
-  animation: contact 520ms ease-out both;
+  animation: contact 1400ms ease-out both;
 }
 @keyframes contact { 0%,100% { opacity: 0; } 42% { opacity: 1; } }
 .lifting-hem::after {
@@ -86,7 +86,7 @@
     linear-gradient(135deg,transparent 50%,var(--canvas) 0) 0 8px/14px 8px repeat-x,
     linear-gradient(225deg,transparent 50%,var(--canvas) 0) 0 8px/14px 8px repeat-x,
     linear-gradient(var(--desk) 15px,var(--canvas) 15px);
-  animation: hem 205ms 307ms ease-out both;
+  animation: hem 550ms 825ms ease-out both;
 }
 @keyframes hem {
   0%,100% { transform: rotate(180deg); }
