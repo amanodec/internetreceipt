@@ -1,0 +1,428 @@
+/* Shared state and motion vocabulary. Both extension documents load this last.
+   Only control decoration moves; native input, focus and actions remain immediate. */
+:root {
+  --motion-press: 75ms cubic-bezier(.2,0,.6,1);
+  --motion-acknowledge: 120ms cubic-bezier(.2,0,0,1);
+  --motion-selection: 160ms cubic-bezier(.22,.75,.25,1);
+  --motion-open: 150ms cubic-bezier(.16,1,.3,1);
+  --control-tint: color-mix(in srgb, var(--ink) 6%, var(--canvas));
+  --control-press: color-mix(in srgb, var(--ink) 12%, var(--canvas));
+  --warning-tint: color-mix(in srgb, var(--warn) 9%, var(--canvas));
+}
+
+/* Fixed stocks keep their own contrast regardless of the surrounding theme. */
+.paper {
+  --control-tint: #eeece4;
+  --control-press: #e2dfd5;
+  --warning-tint: #f5e8df;
+}
+.weekly-scene {
+  --canvas: #f7f5ed;
+  --surface: #fff;
+  --ink: #171717;
+  --secondary: #625f57;
+  --edge: #817e74;
+  --focus: #204cb3;
+  --control-tint: #eae7dc;
+  --control-press: #dedace;
+}
+.scene-0 {
+  --canvas: #ddf568;
+  --control-tint: #d2eb58;
+  --control-press: #c2da49;
+}
+.scene-3 { --canvas: #edebe2; }
+.scene-2 {
+  --canvas: #171717;
+  --surface: #232321;
+  --ink: #f7f5ed;
+  --secondary: #b9b7ae;
+  --edge: #898880;
+  --focus: #93b5ff;
+  --control-tint: #30302c;
+  --control-press: #42423c;
+}
+
+:where(button, a[href], summary, select, input:is([type=checkbox], [type=radio], [type=date], [type=time], [type=range]), label:has(:is(select,input:is([type=checkbox],[type=radio],[type=date],[type=time],[type=range])))) {
+  cursor: pointer;
+}
+:is(button, input, select, textarea):disabled,
+label:has(:is(input, select, textarea):disabled) {
+  cursor: not-allowed;
+}
+
+button, a[href], summary {
+  transition: box-shadow var(--motion-press), text-underline-offset var(--motion-acknowledge);
+}
+button:disabled {
+  opacity: .55;
+  transition: none;
+}
+button:disabled svg { transition: none; translate: none; }
+
+/* An inset face is tactile without shifting the hit area or adjacent layout. */
+@media (hover: hover) {
+  button:enabled:not(nav button):hover {
+    transition: background-color var(--motion-acknowledge), border-color var(--motion-acknowledge),
+      box-shadow var(--motion-press), text-underline-offset var(--motion-acknowledge);
+  }
+  button:enabled:not(.text-btn,.text-button,.brand-link,.icon-btn,.site-name,.exclude-site,.plot-column,.segment,.rule-row,.sample-step-tab,.tour-index-item,nav button):hover {
+    background-color: var(--control-tint);
+    border-color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--ink);
+  }
+  button.primary:enabled:hover,
+  .tour-pills button[aria-pressed=true]:enabled:hover,
+  .tour-pills button[aria-selected=true]:enabled:hover {
+    background-color: #d2eb58;
+    border-color: #171717;
+    box-shadow: inset 0 0 0 1px #171717;
+    transition: none;
+  }
+  button.danger:enabled:hover {
+    background-color: var(--warning-tint);
+    border-color: var(--warn);
+    box-shadow: inset 0 0 0 1px var(--warn);
+  }
+  button.icon-btn:enabled:hover, button.rule-row:enabled:hover {
+    background-color: var(--control-tint);
+  }
+}
+button:enabled:not(.text-btn,.text-button,.brand-link,.site-name,.exclude-site,.plot-column,.segment,.sample-step-tab,.tour-index-item,nav button):active {
+  transition: box-shadow var(--motion-press), background-color var(--motion-press);
+  background-color: var(--control-press);
+  box-shadow: inset 0 2px 0 1px color-mix(in srgb, var(--ink) 26%, transparent);
+}
+button.primary:enabled:active {
+  background-color: #c5de4e;
+  box-shadow: inset 0 2px 0 1px #171717;
+}
+button.danger {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+button.danger:enabled:active {
+  background-color: var(--warning-tint);
+  box-shadow: inset 0 2px 0 1px var(--warn);
+}
+
+/* Underlined utilities and the wordmark acknowledge without a moving target. */
+@media (hover: hover) {
+  :is(button.text-btn, button.text-button, button.site-name, button.exclude-site):enabled:hover,
+  a[href]:hover {
+    text-underline-offset: 2px;
+    text-decoration-thickness: 2px;
+  }
+  button.brand-link:enabled:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+:is(button.text-btn, button.text-button, button.site-name, button.exclude-site, button.brand-link):enabled:active,
+a[href]:active {
+  background-color: var(--control-press);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Move only directional artwork, never the button or its text. */
+button :is(.lucide-arrow-up-right, .lucide-arrow-left, .lucide-arrow-right, .lucide-chevron-left, .lucide-chevron-right, .lucide-download) {
+  transition: translate var(--motion-acknowledge);
+}
+@media (hover: hover) {
+  button:enabled:hover .lucide-arrow-up-right { translate: 1.5px -1.5px; }
+  button:enabled:hover :is(.lucide-arrow-left,.lucide-chevron-left) { translate: -2px 0; }
+  button:enabled:hover :is(.lucide-arrow-right,.lucide-chevron-right) { translate: 2px 0; }
+  button:enabled:hover .lucide-download { translate: 0 2px; }
+}
+button:enabled:active :is(.lucide-arrow-up-right,.lucide-arrow-left,.lucide-arrow-right,.lucide-chevron-left,.lucide-chevron-right,.lucide-download) {
+  translate: 0 0;
+}
+
+/* Focus stays clear in clipped groups and on narrow targets. */
+:is(button, a[href], summary, input:is([type=checkbox],[type=radio],[type=range])):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+:is(input:not([type=checkbox],[type=radio],[type=range]), select, textarea) {
+  transition: none;
+}
+@media (hover: hover) {
+  :is(input:not([type=checkbox],[type=radio],[type=range]), select, textarea):enabled:hover {
+    transition: border-color var(--motion-acknowledge);
+    border-color: var(--ink);
+  }
+}
+:is(input:not([type=checkbox],[type=radio],[type=range]), textarea):focus,
+select:focus-visible {
+  border-color: var(--ink);
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+:is(input, select, textarea):disabled {
+  opacity: .65;
+  transition: none;
+}
+.select-control:has(select:enabled:focus-visible) .select-chevron { color: var(--ink); }
+.select-control:has(select:disabled) .select-chevron { opacity: .65; }
+.select-control select:enabled:active { background-color: var(--control-press); }
+:is(input:not([type=checkbox],[type=radio],[type=range]), textarea):enabled:active { border-color: var(--ink); }
+input:is([type=checkbox],[type=radio]):enabled:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+input[type=date]:enabled::-webkit-calendar-picker-indicator,
+input[type=time]:enabled::-webkit-calendar-picker-indicator { cursor: pointer; }
+input:is([type=date],[type=time]):disabled::-webkit-calendar-picker-indicator { cursor: not-allowed; }
+.date-stepper { transition: border-color var(--motion-acknowledge); }
+@media (hover: hover) {
+  .date-stepper:has(:is(button,input):enabled:hover) { border-color: var(--ink); }
+}
+.date-stepper :is(button,input):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -4px;
+}
+
+/* Choice faces stay still and use the same lime as primary CTAs. */
+input[type=radio] { accent-color: var(--action); }
+input[type=checkbox] {
+  appearance: none;
+  position: relative;
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  background: var(--surface);
+  accent-color: var(--action);
+  transition: none;
+}
+input[type=checkbox]:checked,
+input[type=checkbox]:indeterminate {
+  background: var(--action);
+  border-color: #171717;
+}
+input[type=checkbox]:checked::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 2px;
+  width: 5px;
+  height: 9px;
+  border: solid #171717;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+input[type=checkbox]:indeterminate::after {
+  content: '';
+  position: absolute;
+  inset: 7px 3px;
+  background: #171717;
+}
+input[type=checkbox]:disabled { opacity: .55; }
+@media (forced-colors: active) {
+  input:is([type=checkbox],[type=radio]) { appearance: auto; accent-color: Highlight; }
+  input[type=checkbox]::after { display: none; }
+}
+.segmented input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: -4px;
+}
+.segmented input:disabled + span {
+  opacity: .85;
+  color: var(--secondary);
+  cursor: not-allowed;
+}
+.segmented input:disabled { opacity: 0; cursor: not-allowed; }
+.segmented input:checked:disabled + span {
+  background-color: var(--action);
+  color: #171717;
+}
+label:not(.segmented label):has(> input:is([type=checkbox],[type=radio]):disabled) {
+  color: var(--secondary);
+  transition: none;
+}
+.format-choices .choice:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.format-choices .choice:has(input:disabled) { transition: none; }
+@media (min-width: 501px) {
+  .format-choices .choice input:disabled { opacity: 0; }
+}
+
+/* Main navigation uses a local ink rule, and Settings uses a short vertical mark.
+   No positional measurement, moving panels, or persistent animation state. */
+.page-header nav button {
+  position: relative;
+  text-decoration: none;
+  border-radius: 0;
+  color: var(--secondary);
+}
+.page-header nav button::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 4px;
+  border-block-end: 2px solid currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--motion-selection);
+}
+.page-header nav button[aria-current] {
+  color: var(--ink);
+}
+.page-header nav button[aria-current]::after {
+  transform: scaleX(1);
+}
+@media (hover: hover) {
+  .page-header nav button:enabled:hover { color: var(--ink); }
+  .page-header nav button:enabled:not([aria-current]):hover::after { transform: scaleX(.45); }
+}
+.page-header nav button:enabled:active,
+.settings-nav button:enabled:active { background-color: var(--control-press); }
+.settings-nav button {
+  position: relative;
+}
+.settings-nav button:focus-visible { outline-offset: -3px; }
+.settings-nav button::before {
+  content: "";
+  position: absolute;
+  inset: 9px auto 9px 3px;
+  border-inline-start: 2px solid currentColor;
+  transform: scaleY(0);
+  transition: transform var(--motion-selection);
+}
+.settings-nav button[aria-current]::before { transform: scaleY(1); }
+@media (hover: hover) {
+  .settings-nav button:enabled:not([aria-current]):hover {
+    color: var(--ink);
+    background-color: var(--control-tint);
+  }
+}
+.settings-nav button[aria-current]:enabled:active { background-color: #c5de4e; }
+@media (max-width: 700px) {
+  .page-header nav button::after, .settings-nav button::before { transition: none; }
+}
+
+summary {
+  list-style: none;
+  border-radius: 4px;
+}
+summary::-webkit-details-marker { display: none; }
+summary::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  margin-inline: 2px 10px;
+  transform: rotate(-45deg);
+  transition: transform var(--motion-acknowledge);
+}
+details[open] > summary::before { transform: rotate(45deg) translateY(-2px); }
+@media (hover: hover) {
+  summary:hover { color: var(--ink); background-color: var(--control-tint); }
+}
+summary:active { background-color: var(--control-press); }
+
+/* Small inspection controls retain exact proportions and existing tooltips. */
+@media (hover: hover) {
+  .plot-column:enabled:hover { background-color: var(--hair); }
+}
+.plot-column:enabled:focus-visible { background-color: var(--hair); }
+.plot-column:enabled:active { box-shadow: inset 0 0 0 1px var(--ink); }
+.contributor-strip button:enabled:active { box-shadow: inset 0 0 0 2px var(--ink); }
+
+/* Pending is explicit, still, and distinct from unavailable. The native
+   disabled attribute remains the activation/duplicate-submission fence. */
+:is(button,input,select,textarea)[aria-busy=true]:disabled {
+  opacity: .85;
+  cursor: progress;
+}
+button[aria-busy=true]:disabled {
+  border-style: dashed;
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, currentColor 35%, transparent);
+}
+fieldset[aria-busy=true]:disabled :is(button,input,select,textarea):disabled,
+label:has(:is(button,input,select,textarea)[aria-busy=true]:disabled) {
+  cursor: progress;
+}
+fieldset[aria-busy=true]:disabled .segmented input:disabled,
+fieldset[aria-busy=true]:disabled .segmented input:disabled + span {
+  cursor: progress;
+}
+
+.status { position: relative; }
+.status-pending {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 17px;
+  color: var(--secondary);
+  font: 500 .65rem/1.2 var(--mono);
+  white-space: nowrap;
+}
+
+/* The popup's confirmed state, timestamp and transient explanation share
+   one two-line lane. Both toggle labels occupy the same hit area. */
+.popup .status-row { min-height: 44px; gap: 8px; }
+.popup-status-state {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+.popup-status-meta {
+  min-block-size: 1.3em;
+  margin-inline-start: 16px;
+  color: var(--secondary);
+  font-size: .68rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.popup-status-meta .popup-updated { margin-left: 0; }
+.popup .popup-track-toggle {
+  flex: 0 0 4rem;
+  text-align: end;
+  transition: text-underline-offset var(--motion-acknowledge);
+}
+.popup .popup-track-toggle[aria-busy=true]:disabled {
+  opacity: .9;
+  box-shadow: none;
+}
+.popup[data-tracking-pending] .popup-content > .button:disabled {
+  opacity: .9;
+  border-style: solid;
+  box-shadow: none;
+}
+
+/* Functional dialogs open and close natively. Only the open surface settles. */
+dialog:not([open]) { display: none; }
+dialog[open] { animation: dialog-settle var(--motion-open); }
+@keyframes dialog-settle {
+  from { translate: 0 -3px; }
+  to { translate: 0 0; }
+}
+
+@media (forced-colors: active) {
+  :is(button,a[href],summary,input,select,textarea):focus-visible,
+  .segmented input:focus-visible + span,
+  .format-choices .choice:has(input:focus-visible) { outline-color: Highlight; }
+  .select-control select { appearance: auto; padding-inline-end: 14px; }
+  .select-chevron { display: none; }
+  .segmented input:checked + span,
+  .format-choices .choice:has(input:checked) { outline: 2px solid Highlight; outline-offset: -3px; }
+  .segmented input:focus-visible + span { outline: 3px dashed Highlight; outline-offset: -4px; }
+  .format-choices .choice:has(input:focus-visible) { outline: 3px dashed Highlight; outline-offset: 2px; }
+  .page-header nav button[aria-current]::after,
+  .settings-nav button[aria-current]::before { border-color: Highlight; }
+  .strip span, .plot span { forced-color-adjust: none; }
+  .demo-dot, .paper { border-color: CanvasText; }
+  :is(button,input,select,textarea):disabled { opacity: 1; color: GrayText; }
+  .segmented input:disabled { opacity: 0; }
+  button[aria-busy=true]:disabled { border-color: GrayText; border-style: dashed; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  button svg { translate: none !important; }
+}

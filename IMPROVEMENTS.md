@@ -233,7 +233,7 @@ A second observed path starts at 09:00. A regular tab creation as the first sign
 
 | Boundary | Reference 2.5.0 | InternetReceipt 0.6.0 |
 |---|---|---|
-| Declared access | `manifest.json` requires tabs, activeTab, storage, idle, unlimitedStorage, alarms, notifications and offscreen. All-URL resource visibility applies to sound assets. It is not a host grant | Five required permissions — tabs, idle, storage, alarms, favicon. Optional notifications for Gentle only. No content scripts or host grants in either supplied manifest |
+| Declared access | `manifest.json` requires tabs, activeTab, storage, idle, unlimitedStorage, alarms, notifications and offscreen. All-URL resource visibility applies to sound assets. It is not a host grant | Five required permissions: tabs, idle, storage, alarms, favicon. Optional notifications for Gentle only. No content scripts or host grants in either supplied manifest |
 | Browsing exposure | Populated last-focused window includes information about other tabs. W@131626–132900 keeps an active URL in memory. The ordinary web key is generally host-like. A visible file URL can be a full path | B:74–100 queries unpopulated windows and the selected tab, transiently groups the committed URL. Minimized and incognito checks plus `incognito: not_allowed`. D1 is a real exception to the intended pause guarantee |
 | Granularity | `mail.example.com` and `shop.example.com` can remain separate. Splitting on colons can misclassify IPv6 or credentials if present. The `www.` substring rule can merge unrelated prefixes | site.ts:5–24 groups both as `example.com`. Private suffix rules are off, so separate tenants under `github.io` merge. A single exclusion covers the group. This is a disclosed accuracy trade-off |
 | Stored information | W@124497,129296,137199 writes structured records with URL key and favicon to local storage, with no application-level sealing visible. W@133360–134855 builds a block-page query containing the source URL and favicon. This is not evidence of transmission to a server | R:166–175 seals local records with platform AES-GCM and record-specific associated data. Key remains in the origin. B:28–41 limits storage access. No raw navigation queue. Recovery follows separate retention and deletion paths |
@@ -275,7 +275,7 @@ The reference's faster resampling comes from its scheduling choice. Its extra pe
 
 ### P3 · Optional refinement
 
-**P3-A · Evaluate checkpoint frequency only after profiling.** **Deferred — NOT implemented (per owner instruction).** B:43–48, K:154–160 leave a longer nominal browser-crash tail than W@137913. Keep the current 60 s production checkpoint and 90 s max gap pending separate approval and real-browser battery/write profiling.
+**P3-A · Evaluate checkpoint frequency only after profiling.** **Deferred (NOT implemented, per owner instruction).** B:43–48, K:154–160 leave a longer nominal browser-crash tail than W@137913. Keep the current 60 s production checkpoint and 90 s max gap pending separate approval and real-browser battery/write profiling.
 
 ### Rejected
 
@@ -466,11 +466,11 @@ All P0 (`P0-A`, `P0-B`, `P0-C`), P1 (`P1-A` through `P1-F`), and P2 (`P2-A`, `P2
 
 | Trace | Before fixes (baseline `0.6.0` bundle) | After P0–P2 (`background.js` `107206e1…`) |
 |---|---|---|
-| T1 (Paused Focus completion) | `['idle','windows','tab','windows','tab','idle','popup']` (`[false,'paused',5,undefined,undefined,undefined,false]`) | `[]` (`[false,'paused',5,undefined,undefined,undefined,false]`) — **0 browser/popup calls** |
-| T2 (Pending Focus binding at 60 s deadline) | `Invalid control` at 60 s; permit `false`; recovered to `paused` at 61 s (`[false,'paused',8,undefined,11000,1,false]`) | `[true,'on',8,undefined,11000,1,false]` at 60 s, `[true,'on',9,undefined,11000,1,false]` at 61 s — **permit stays `true`, binding retired** |
-| T3 (`lock` → `badgePreference` → `active`) | `[true,'on',6,undefined,56000,1,false]` (billed across lock) | `[true,'on',7,undefined,10000,1,false]` — **0 ms across lock** |
-| T4 (Overlapping `tab(55)` background pair) | `[true,'on',6,undefined,20000,2,false]` (dropped 45 s, split visits) | `[true,'on',4,undefined,65000,1,false]` — **65,000 ms, 1 visit** |
-| T8 (450 × 1.5 s lag reads in Q0, `refresh`) | `[true,'on',452,undefined,226500,1,true]` (Q0 falsely qualified) | `[true,'on',452,undefined,226500,1,false]` — **226,500 ms preserved, Q0 disqualified** |
+| T1 (Paused Focus completion) | `['idle','windows','tab','windows','tab','idle','popup']` (`[false,'paused',5,undefined,undefined,undefined,false]`) | `[]` (`[false,'paused',5,undefined,undefined,undefined,false]`), **0 browser/popup calls** |
+| T2 (Pending Focus binding at 60 s deadline) | `Invalid control` at 60 s; permit `false`; recovered to `paused` at 61 s (`[false,'paused',8,undefined,11000,1,false]`) | `[true,'on',8,undefined,11000,1,false]` at 60 s, `[true,'on',9,undefined,11000,1,false]` at 61 s: **permit stays `true`, binding retired** |
+| T3 (`lock` → `badgePreference` → `active`) | `[true,'on',6,undefined,56000,1,false]` (billed across lock) | `[true,'on',7,undefined,10000,1,false]`: **0 ms across lock** |
+| T4 (Overlapping `tab(55)` background pair) | `[true,'on',6,undefined,20000,2,false]` (dropped 45 s, split visits) | `[true,'on',4,undefined,65000,1,false]`: **65,000 ms, 1 visit** |
+| T8 (450 × 1.5 s lag reads in Q0, `refresh`) | `[true,'on',452,undefined,226500,1,true]` (Q0 falsely qualified) | `[true,'on',452,undefined,226500,1,false]`: **226,500 ms preserved, Q0 disqualified** |
 
 ### Before-and-after operation counts, timing accuracy, and write amplification
 

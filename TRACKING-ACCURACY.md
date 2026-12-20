@@ -1,4 +1,4 @@
-# InternetReceipt — Tracking Accuracy Investigation & Correction
+# InternetReceipt · Tracking Accuracy Investigation & Correction
 
 > **Scope & Status:** Engineering report covering the YouTube & general-browsing discrepancy investigation, architectural evaluation, implemented fixes in [`tracker/`](tracker/README.md), and before-and-after verification against an independent monotonic stopwatch (`time.monotonic()`) and Web Activity Time Tracker 2.5.0 (`~/Desktop/2.5.0_0`).
 
@@ -6,7 +6,7 @@
 
 ## 1. Confirmed Root Causes
 
-Real-world browser tests in Brave (`--load-extension`) and deterministic replays against [`Coordinator`](tracker/src/coordinator.ts), [`observe`](tracker/src/core.ts), and [`Chromium.sample`](tracker/src/browser.ts) established six interacting accounting failures—disproportionately triggered on YouTube due to frequent `tabs.onUpdated` SPA bursts, `audible` hysteresis transitions, and idle-video consumption:
+Real-world browser tests in Brave (`--load-extension`) and deterministic replays against [`Coordinator`](tracker/src/coordinator.ts), [`observe`](tracker/src/core.ts), and [`Chromium.sample`](tracker/src/browser.ts) established six interacting accounting failures, disproportionately triggered on YouTube due to frequent `tabs.onUpdated` SPA bursts, `audible` hysteresis transitions, and idle-video consumption:
 
 1. **Aggressive sequence invalidation (`raced = true`) discarding entire prior intervals (`coordinator.ts`, `entrypoints/background.ts`):**
    - `tabs.onUpdated` passes `invalidTab = id` whenever `change.url` or `change.status === 'loading'`. `Coordinator.event` incremented `this.sequence++` synchronously, and `capture()` incremented `this.sequence++` / `this.breakSeq++`.
@@ -46,7 +46,7 @@ Three architectures were evaluated strictly on accuracy, overcount protection, p
 
 ## 3. Exact Implementation Changes
 
-1. **[`tracker/src/coordinator.ts`](tracker/src/coordinator.ts) — Decouple UI overtaking from accounting validity & isolate background updates:**
+1. **[`tracker/src/coordinator.ts`](tracker/src/coordinator.ts) · Decouple UI overtaking from accounting validity & isolate background updates:**
    - Distinguished `uncertainObs` (missing/invalid sample, `checking`, `hint.kind === 'uncertain'`, `end - at > 2000`, `end < at`) from overtaken sequence/break signals (`!latest`).
    - Non-break signals overtaken by a queued break (`!signalIsBreak && breakOvertaken`) skip sampling (`skippedBeforeSample`) cleanly, record any anonymous `life` count, and preserve `state.cursor` so the queued break closes `[old.end, break.at)` accurately.
    - Break signals overtaken by a subsequent break still break continuity cleanly at `signal.at` (preserving hard stops on lock, blur, and rapid switches without bridging).
@@ -54,17 +54,17 @@ Three architectures were evaluated strictly on accuracy, overcount protection, p
    - Preserved `this.verified` across `tab` updates on the active tab so concurrent background `tab(99)` updates remain filtered; accepted `backgroundTab` (`tab?.active === false`) fast-path filtering when safe with intervention helpers.
    - Stopped cancelling `soundConfirmTimer` on harmless same-tab updates; retained existing timer when targeting the same `(tab, soundSince + 5000)`.
    - Loaded `pendingAudioSince` date in `dates()` for cross-midnight audio confirmation commits.
-2. **[`tracker/src/core.ts`](tracker/src/core.ts) — Transition continuity & sustained audio attribution with safeguards:**
+2. **[`tracker/src/core.ts`](tracker/src/core.ts) · Transition continuity & sustained audio attribution with safeguards:**
    - Allowed `verifiedInterval` `active → idle` transition when matching/explained (while keeping `active → locked` strict on `hint.kind === 'idle'`).
    - Allowed `verifiedInterval` `audio → active` on same-tab `nav: true` (preserving strict `idle → idle` non-sound loss rejection per `P1-B`).
-   - Replaced the permanently non-backfilled `5 s` penalty with **sustained `>= 5 s` audio confirmation using `pendingAudioSince`:** `< 5 s` chirps and pauses still yield `0 ms`, while once `o.end - old.soundSince >= 5000` is verified with continuous `sound: true` (`audible && !muted`, `state.audio`, `idle !== 'locked'`), the full uncredited `[pendingAudioSince, o.at)` audio interval is attributed cleanly—even if `soundConfirmTimer` missed firing due to service-worker suspension, and without double-counting prior active time on `active → idle → audio` transitions.
-3. **[`tracker/src/repository.ts`](tracker/src/repository.ts) — Strict validation for `Cursor.pendingAudioSince`:**
+   - Replaced the permanently non-backfilled `5 s` penalty with **sustained `>= 5 s` audio confirmation using `pendingAudioSince`:** `< 5 s` chirps and pauses still yield `0 ms`, while once `o.end - old.soundSince >= 5000` is verified with continuous `sound: true` (`audible && !muted`, `state.audio`, `idle !== 'locked'`), the full uncredited `[pendingAudioSince, o.at)` audio interval is attributed cleanly, even if `soundConfirmTimer` missed firing due to service-worker suspension, and without double-counting prior active time on `active → idle → audio` transitions.
+3. **[`tracker/src/repository.ts`](tracker/src/repository.ts) · Strict validation for `Cursor.pendingAudioSince`:**
    - Updated `validState` cursor schema check to validate optional `pendingAudioSince` (`mode === 'none' && soundSince !== null && coverageStart <= pendingAudioSince <= end`) while keeping full backward compatibility with persisted 0.6.0 cursors.
-4. **[`tracker/src/browser.ts`](tracker/src/browser.ts) — Tolerate transient `sound`-only flips in double-read:**
+4. **[`tracker/src/browser.ts`](tracker/src/browser.ts) · Tolerate transient `sound`-only flips in double-read:**
    - `Chromium.sample()` now treats `sound`-only flips between the two reads as a consistent observation using the latest `sound` state instead of throwing `UnstableObservation`, while still rejecting window/focus/idle/tab/site changes.
-5. **[`tracker/src/badge.ts`](tracker/src/badge.ts) — Keep live preview idle boundary strict:**
+5. **[`tracker/src/badge.ts`](tracker/src/badge.ts) · Keep live preview idle boundary strict:**
    - Added explicit `cursor.mode === 'active' && sample.idle !== 'active'` check in `badgeEstimate` so live toolbar previews trigger coordinator refresh when entering `idle`.
-6. **[`tracker/entrypoints/background.ts`](tracker/entrypoints/background.ts) — Pass background tab state:**
+6. **[`tracker/entrypoints/background.ts`](tracker/entrypoints/background.ts) · Pass background tab state:**
    - Passes `backgroundTab = true` to `coordinator.event` when `chrome.tabs.onUpdated` provides `tab?.active === false`.
 7. **[`tracker/tests/accuracy.test.ts`](tracker/tests/accuracy.test.ts) & [`tracker/tests/p1.test.ts`](tracker/tests/p1.test.ts):**
    - Added 12 deterministic acceptance & negative-safeguard tests (`accuracy.test.ts`) covering all 6 diagnostic replays (`Diag 1–Diag 6`), SPA timer persistence, `activate+loading` overlap, `Cmd+T → Cmd+W`, `sound`-only double-read stability, `active → idle → audio` zero-double-count, and `< 5 s` chirp / missed-lock / `> 90 s` sleep rejections.
@@ -101,9 +101,9 @@ All browser trials used Brave (`--headless=new` with `--load-extension`, `--auto
 | **Fullscreen playback (`state: fullscreen`)** (`verify_matrix.py`) | `15.01 s` (`+~1.5 s` park) | `0.0 s` | **`16.60 s`** | `17 s` | Previous IR lost `100%`; corrected matches WATT & actual elapsed time |
 | **Silence / buffering (`10 s play → 5 s pause → 12 s play`)** (`verify_precise.py`) | `27.09 s` | `14.24 s` | **`27.05 s`** | `24 s` | Passive `10 s + 4 s + 12 s` in `verify_matrix.py`: `25.76 s` IR vs `26 s` WATT (includes Brave's `2.3 s` `audible` decay) |
 | **Muted playback while `idle`** (Overcount test, `verify_matrix.py`) | `15.01 s` (excluded) | `0.0 s` | **`0.0 s`** | `3 s` *(overcount)* | Corrected IR recorded `0.0 s`; WATT overcounted `+3 s` during mute decay |
-| **Natural SW suspension (`36.13 s` in `brave-smoke.mjs`)** | `36.13 s` | `—` | **`36.11 s` (`99.95%`)** | `—` | Confirmed `suspended: true` via CDP `Target.getTargets` |
+| **Natural SW suspension (`36.13 s` in `brave-smoke.mjs`)** | `36.13 s` | `--` | **`36.11 s` (`99.95%`)** | `--` | Confirmed `suspended: true` via CDP `Target.getTargets` |
 | **Live YouTube Shorts (`10` `ArrowDown` swipes)** (`verify_matrix.py`) | `35.17–35.26 s` | `23.34 s` (`66.37%`) | **`36.97 s` (`~100%`)** | `37 s` | Zero Shorts-navigation drops on real `https://www.youtube.com/shorts` |
-| **20-minute uninterrupted unmuted YouTube (continuous stream, `verify_20min.py 1200`)** | `1200.16 s` | `—` | **`1199.82 s` (`99.972%`)** | `1200 s` (`99.987%`) | `ir_audio_s = 266.92 s`, `932.90 s` active, **`1` visit**, `0` audible/focus drops across `active → idle → active` (Note: an initial run against `watch?v=aqz-KE-bpKQ` ended at `634.6 s` with `currentTime: 0` and player stall, yielding `442.04 s` IR / `145 s` WATT; continuous unmuted audio stream isolated tracker accuracy over the full `20 m`) |
+| **20-minute uninterrupted unmuted YouTube (continuous stream, `verify_20min.py 1200`)** | `1200.16 s` | `--` | **`1199.82 s` (`99.972%`)** | `1200 s` (`99.987%`) | `ir_audio_s = 266.92 s`, `932.90 s` active, **`1` visit**, `0` audible/focus drops across `active → idle → active` (Note: an initial run against `watch?v=aqz-KE-bpKQ` ended at `634.6 s` with `currentTime: 0` and player stall, yielding `442.04 s` IR / `145 s` WATT; continuous unmuted audio stream isolated tracker accuracy over the full `20 m`) |
 
 ---
 

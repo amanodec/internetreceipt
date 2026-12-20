@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Last Tooth · Fictional motion study</title>
+<link rel="stylesheet" href="../../src/personal.css">
+<link rel="stylesheet" href="../../src/signatures.css">
+<style>
+@font-face{font-family:Review;src:url(../../public/assets/geist.woff2)}
+@font-face{font-family:ReviewMono;src:url(../../public/assets/geist-mono.woff2)}
+:root{--mono:ReviewMono,monospace;font-family:Review,sans-serif}
+body{max-width:1100px;margin:auto;padding:clamp(16px,4vw,48px)}
+header,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between}
+h1{font-size:clamp(2rem,5vw,3rem);letter-spacing:-.065em}
+header p{font:14px var(--mono);color:var(--secondary)}
+button{padding:10px 16px;min-height:44px;border:1px solid var(--edge);border-radius:6px;background:transparent;cursor:pointer}
+button:first-child{background:var(--action);color:#171717;font-weight:600}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px;margin-top:32px}
+section>h2{font-size:18px;margin-bottom:52px}
+.private-receipt-col{grid-area:auto}
+.quiet-cut .curl{display:none}
+.quiet-cut .release .contact{opacity:0;animation:none}
+.quiet-cut .offcut{animation-duration:160ms}
+.quiet-cut.releasing::before{animation-duration:280ms}
+@media(max-width:700px){main{grid-template-columns:1fr}nav{gap:8px}button{padding-inline:10px}}
+</style>
+<header><div><p>InternetReceipt · Fictional motion study</p><h1>The Last Tooth</h1></div>
+<nav><button id="play">Replay both</button><button id="length">Long slip</button><button id="theme">Dark desk</button></nav></header>
+<main>
+<section class="private-receipt-col"><h2>Full release · 520 ms</h2><article class="paper"></article></section>
+<section class="private-receipt-col"><h2>Quiet cut · 280 ms</h2><article class="paper quiet-cut"></article></section>
+</main>
+<script>
+const pages=document.querySelectorAll('article'),toggle=document.querySelector('#length')
+let long=false
+function compose(){
+  for(const page of pages){
+    const rows=Array.from({length:long?30:3},(_,i)=>'<div><span>site'+(i+1)+'.example</span><strong>10 min</strong></div>').join('')
+    page.innerHTML='<div class="paper-wordmark">InternetReceipt</div><div class="paper-meta"><span class="sample-stamp">Private</span>Fictional day</div><div class="dashed"></div><div class="paper-items">'+rows+'</div><div class="dashed"></div><div class="paper-total"><span>EST. TIME</span><strong>'+(long?'5h 00m':'30 min')+'</strong></div><div class="dashed"></div><p class="paper-footer">Thanks for browsing.</p>'
+  }
+}
+function clear(){
+  for(const page of pages){
+    page.classList.remove('releasing','lifting-hem')
+    page.querySelector('.release')?.remove()
+  }
+}
+const still=matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)')
+function replay(){
+  clear()
+  if(still.matches)return
+  for(const page of pages){
+    const box=page.getBoundingClientRect()
+    if(box.top>innerHeight)continue
+    const layer=document.createElement('span')
+    layer.className='release'
+    layer.setAttribute('aria-hidden','true')
+    layer.style.height=Math.min(box.height-2,innerHeight-box.top)+'px'
+    layer.innerHTML='<span class="offcut"></span><span class="curl left"></span><span class="curl right"></span><span class="contact"></span>'
+    page.append(layer)
+    page.classList.add('releasing')
+    if(box.bottom+8<innerHeight&&!page.classList.contains('quiet-cut'))page.classList.add('lifting-hem')
+  }
+}
+document.addEventListener('animationend',e=>{
+  if(e.animationName==='peel'){
+    e.target.classList.remove('releasing','lifting-hem')
+    e.target.querySelector('.release')?.remove()
+  }
+})
+toggle.onclick=()=>{long=!long;toggle.textContent=long?'Short slip':'Long slip';compose();replay()}
+document.querySelector('#theme').onclick=e=>{
+  const dark=document.documentElement.dataset.theme==='dark'
+  document.documentElement.dataset.theme=dark?'light':'dark'
+  e.target.textContent=dark?'Dark desk':'Light desk'
+  replay()
+}
+document.querySelector('#play').onclick=replay
+still.onchange=clear
+for(const event of ['scroll','resize','blur','pointerdown','keydown'])addEventListener(event,clear)
+compose()
+</script>
+</html>

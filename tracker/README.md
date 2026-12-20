@@ -8,18 +8,24 @@ This separate MV3 extension records real activity after explicit opt-in. The fic
 
 Private build 0.6.1 includes the corrected tracking engine and implements both [Priority 1](../PRIORITY-1.md) controls and [Priority 2](../PRIORITY-2.md) features (Focus Sessions and Time Valuation) for controlled validation. The daily reminder uses the toolbar popup and icon dot. At the owner’s request, Guess Your Receipt was removed in 0.5.6 and Internet Fingerprint was removed in 0.6.0. The Internet Inflation surface and runtime history request were removed in 0.5.1. Its tested calculation remains in source. See the [repository map](../README.md), [feature contracts](../PRIORITY-2.md) and [exit gates](../ROADMAP.md#conversation-2--priority-2). Follow the [verification record](VERIFICATION.md) for actual checks and open gates.
 
-## Build locally
+## Build and review the UX E+F+G candidate
 
-From this directory, using Node 24 and a compatible npm version:
+The owner authorized [UX E+F+G](../UX-POLISH.md#phase-efg-closeout--20-december-2026) for the share editor, receipt release and eight personality accents. The current candidate is `.output/ux-phase-efg/chrome-mv3/`, mirrored byte for byte into the existing `.output/ux-phase-a/chrome-mv3/` Reload path. Reload the existing extension at that path for review. The version remains 0.6.1 and the manifest/background worker match the validated tracking build. D+H remains at `.output/ux-phase-dh/chrome-mv3/`. The B+C comparison remains at `.output/ux-phase-bc/chrome-mv3/`, A.1 at `.output/ux-phase-a1/chrome-mv3/` and original Phase A at `.output/ux-phase-a-original/chrome-mv3/`. See [focused E+F+G evidence](VERIFICATION.md#ux-phases-efg--20-december-2026) and the [review guide](review/ux-phase-efg/REVIEW.md).
+
+To reproduce the candidate from this directory, use Node 24 and the locked dependencies. Run typechecking here and stage the production build separately, since a direct `npm run build` writes to the preserved validation directory.
 
 ```sh
-npm ci
 npm run typecheck
-npm test
-npm run build
+stage="$(mktemp -d "$PWD/.output/ux-phase-efg-stage.XXXXXX")"
+cp -R src entrypoints public scripts package.json package-lock.json tsconfig.json wxt.config.ts "$stage/"
+ln -s "$PWD/node_modules" "$stage/node_modules"
+npm run build --prefix "$stage"
+mkdir -p .output/ux-phase-efg/chrome-mv3
+rsync -a --delete "$stage/.output/chrome-mv3/" .output/ux-phase-efg/chrome-mv3/
+rsync -a --delete .output/ux-phase-efg/chrome-mv3/ .output/ux-phase-a/chrome-mv3/
 ```
 
-The unpacked build is `.output/chrome-mv3/`. Update an existing unpacked installation using Reload in Brave’s Extensions page, keeping the same folder and browser profile. **Removing the extension can delete the encrypted receipt database and its key.** An uninstall and reinstall can start with an empty history. Only restore from a pre-removal profile backup if one exists. The normal browser history cannot recreate recorded durations. The distinct private ZIP is `.output/internetreceipt-private-0.6.1.zip`. Dependencies are locked in `package-lock.json`. The build uses WXT 0.21.5, TypeScript 5.9.3, React 19.2.8, tldts 7.6.9, Lucide React 1.33.0 and Vitest 4.1.0. It targets Chromium 120+, with compatibility beyond the tested browser still to be verified.
+The preserved 0.6.1 validation build is `.output/chrome-mv3/`. Update an existing unpacked installation using Reload in Brave’s Extensions page, keeping the same folder and browser profile. **Removing the extension can delete the encrypted receipt database and its key.** An uninstall and reinstall can start with an empty history. Only restore from a pre-removal profile backup if one exists. The normal browser history cannot recreate recorded durations. The distinct private ZIP is `.output/internetreceipt-private-0.6.1.zip`. Dependencies are locked in `package-lock.json`. The build uses WXT 0.21.5, TypeScript 5.9.3, React 19.2.8, tldts 7.6.9, Lucide React 1.33.0 and Vitest 4.1.0. It targets Chromium 120+, with compatibility beyond the tested browser still to be verified.
 
 ### Tracking transparency in 0.6.1
 
@@ -33,7 +39,7 @@ The unpacked build is `.output/chrome-mv3/`. Update an existing unpacked install
 Keep this build in a separate Brave profile until the [Phase 2 exit checks](../ROADMAP.md#phase-2--first-working-tracker-in-a-private-build) are complete. The following are local inspection instructions.
 
 1. Open a disposable Brave profile, then `brave://extensions`.
-2. Enable Developer mode, choose **Load unpacked**, and select the absolute path to `.output/chrome-mv3/` in this directory.
+2. Enable Developer mode, choose **Load unpacked**, and select the absolute path to `.output/ux-phase-a/chrome-mv3/` for the E+F+G review, or use **Reload** if that path is already loaded, or `.output/chrome-mv3/` for the preserved tracking validation build.
 3. Review the permission warning and onboarding. **Maybe later** leaves tracking off. Choose **Start tracking** deliberately to begin.
 4. Visit a synthetic public-suffix web page in the test profile, then open the toolbar icon. The popup shows the daily estimate and leading sites. Open Overview for day/week navigation and hourly distribution. Open the private receipt for every recorded site, then Make a shareable receipt or Share personality when earned. Review the image, approve any selected website names and related joke, choose a style and size, then use Save PNG or the supported native Share image chooser. Completed weeks with at least three active dates offer a four-scene recap.
 5. Exercise pause/resume, exclusions, both retention controls, delete date and **Erase everything and stop**. Confirm **Off** after reopening. Remove the unpacked extension from the test profile when finished.

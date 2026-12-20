@@ -31,11 +31,11 @@ The bundled Geist font files and notices are local. The eight stamp illustration
 
 ## Review
 
-- [Welcome](review/01-welcome.png), [popup](review/02-popup.png), [overview](review/03-overview.png), [private receipt](review/04-private-receipt.png)
-- [Numbers only](review/05-numbers-only.png), [approved Highlights](review/06-highlights.png), [mobile editor](review/07-mobile-editor.png), [mobile overview](review/07-mobile-overview.png)
-- Weekly Wrapped [1](review/08-weekly-1.png), [2](review/08-weekly-2.png), [3](review/08-weekly-3.png), [4](review/08-weekly-4.png)
-- [Dark overview](review/09-dark-overview.png), [light theme dropdown](review/10-theme-light.png), [dark theme dropdown](review/10-theme-dark.png)
-- The review folder contains fictional PNGs across all three styles and aspect ratios, including Numbers only, approved Highlights, personality-only and [weekly receipts with both optional copy lines](review/print-weekly-copy-original-portrait.png). [Dense square](review/print-weekly-copy-dense-square.png) and [dense portrait](review/print-weekly-copy-dense-portrait.png) examples show the maximum approved row count.
+- Welcome, popup, overview, private receipt
+- Numbers only, approved Highlights, mobile editor, mobile overview
+- Weekly Wrapped 1, 2, 3, 4
+- Dark overview, light theme dropdown, dark theme dropdown
+- The review folder contains fictional PNGs across all three styles and aspect ratios, including Numbers only, approved Highlights, personality-only and weekly receipts with both optional copy lines. Dense square and dense portrait examples show the maximum approved row count.
 
 The review script uses the locally available Python Playwright and Chrome for Testing, launches a disposable browser profile, loads the unpacked demo and sets the browser context offline. It saves only fictional screenshots and prints to the review folder. Run `python3 prototype/scripts/review.py` from the repository root when those tools are available.
 

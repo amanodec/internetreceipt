@@ -17,7 +17,7 @@ export function ValuationPanel({
   period: Period;
   valuation: ValuationConfig | null;
   busy: boolean;
-  save: (config: ValuationConfig | null) => Promise<void>;
+  save: (config: ValuationConfig | null) => Promise<boolean>;
   share: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -59,7 +59,7 @@ export function ValuationPanel({
           <SelectControl
             aria-label="Currency"
             value={currency}
-            disabled={busy}
+            disabled={busy} aria-busy={busy||undefined}
             onChange={e => {
               setCurrency(e.target.value as ValuationCurrency);
               // Changing currency requires re-entering the rate unambiguously.
@@ -80,7 +80,7 @@ export function ValuationPanel({
             spellCheck={false}
             placeholder={CURRENCIES[currency].digits === 0 ? '500' : CURRENCIES[currency].digits === 3 ? '12.500' : '25.00'}
             value={rateInput}
-            disabled={busy}
+            disabled={busy} aria-busy={busy||undefined}
             onChange={e => setRateInput(e.target.value)}
           />
         </label>
@@ -94,8 +94,8 @@ export function ValuationPanel({
           <button
             type="button"
             className="button primary"
-            disabled={busy || !parsed}
-            onClick={() => void save({ currency, minorRate: parsed! }).then(() => { setEditing(false); setOpen(true); setRateInput(''); })}
+            disabled={busy || !parsed} aria-busy={busy||undefined}
+            onClick={() => void save({ currency, minorRate: parsed! }).then(ok => { if (ok) { setEditing(false); setOpen(true); setRateInput(''); } })}
           >
             Save rate
           </button>
@@ -103,8 +103,8 @@ export function ValuationPanel({
             <button
               type="button"
               className="button danger"
-              disabled={busy}
-              onClick={() => void save(null).then(() => { setEditing(false); setOpen(false); setRateInput(''); })}
+              disabled={busy} aria-busy={busy||undefined}
+              onClick={() => void save(null).then(ok => { if (ok) { setEditing(false); setOpen(false); setRateInput(''); } })}
             >
               Turn off
             </button>
@@ -149,11 +149,11 @@ export function ValuationPanel({
       <p className="paper-small">{slip.coverage}</p>
       <div className="dashed" />
       <div className="actions">
-        <button type="button" className="button secondary" disabled={busy} onClick={() => { setRateInput(''); setEditing(true); }}>Edit</button>
-        <button type="button" className="button danger" disabled={busy} onClick={() => void save(null).then(() => setOpen(false))}>Turn off</button>
+        <button type="button" className="button secondary" disabled={busy} aria-busy={busy||undefined} onClick={() => { setRateInput(''); setEditing(true); }}>Edit</button>
+        <button type="button" className="button danger" disabled={busy} aria-busy={busy||undefined} onClick={() => void save(null).then(ok => { if (ok) setOpen(false); })}>Turn off</button>
       </div>
       {period.total > 0 && (
-        <button type="button" className="button primary" disabled={busy} onClick={share}>
+        <button type="button" className="button primary" disabled={busy} aria-busy={busy||undefined} onClick={share}>
           Share hypothetical total
         </button>
       )}

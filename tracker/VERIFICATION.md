@@ -1,3 +1,184 @@
+# UX phase J (Weekly Wrapped) · 20 December 2026
+
+Private candidate for the owner-authorized Weekly Wrapped phase. [Acceptance cases](review/ux-phase-j/acceptance.md) were written before implementation. See the [review guide](review/ux-phase-j/REVIEW.md) and [roadmap closeout](../UX-POLISH.md#phase-j-closeout--20-december-2026).
+
+- Strict `npm run typecheck` and **260/260 tests across 26 files** passed (including new `tests/ux-weekly-wrapped.test.tsx` covering `splitPosterDuration`, `weeklyRhythm`, `splitCharacterTitle`, steady pending frame, sparse factual fallback, manual 4-scene stepping, Two Inks one-shot hook, share-route return to Weekly, and skipping double paper release on immediate `View receipt`).
+- Isolated production build passed (45 files, existing Vite chunk-size and Lucide directive warnings remain) and was staged at `.output/ux-phase-j/chrome-mv3/` plus mirrored identically into `.output/ux-phase-a/chrome-mv3/`.
+- `python3 tracker/scripts/ux-phase-j-check.py` passed in disposable offline headless Brave with zero page errors and zero remote HTTP(S) requests ([results.json](review/ux-phase-j/results.json)):
+  - **Four-scene manual story & route continuity.** Verified `01 / 04` (`Your week online.`, 7-day Mon-Sun rhythm strip, peak-day callout) -> `02 / 04` (`Your regulars.`, top 3 proportional bars, verbatim `weeklyShift`) -> `03 / 04` (`The Tab Collector`, Two Inks `.ink-detail` firing once without replay on `ArrowLeft` -> `ArrowRight`, Midnight art inside viewport) -> `04 / 04` (`Keep the week.`, mini receipt, `Make a shareable receipt` -> `← Weekly Wrapped` returning to Scene 4, and `View receipt` skipping a second `.release` animation). Zero worker commands issued while stepping through Wrapped.
+  - **Sparse & ineligible sample preview.** Verified 3-active-date week (`45 min`, 4 dashed missing-day gaps, 2 sites in Regulars, `"A week in numbers."` factual ledger with zero silhouette), ineligible week (`< 3` active dates) launching the isolated `Preview sample week` (`Fictional sample · Not your data`, `18h 42m`, `The Tab Collector`, `Fictional sample` mini receipt, zero worker commands, and `Exit sample preview`), and `Escape` returning to `Overview` with the `Week` period preserved.
+  - **All 8 character thread contacts & accessibility media.** Verified bespoke Scene 3 thread geometry across all 8 characters, dark outer theme, `1280` / `360` / `320 px` zero horizontal overflow, `prefers-reduced-motion: reduce` (zero running animations), and `forced-colors: active`.
+- [Artifact audit](review/ux-phase-j/artifact-audit.json) confirms `background.js` and `manifest.json` match the immutable `0.6.1` baseline (`validationZipSha256`: `05aa025014d8daffd4e9b2952869b3e2001b4eb5b6c71f9c76a7d0ac449093a4`), `.output/ux-phase-a/chrome-mv3/` matches `.output/ux-phase-j/chrome-mv3/` across all 45 files, and all earlier preserved candidates remain unchanged.
+
+Owner visual/tactile review, manual screen-reader and 200% browser zoom checks, and Chrome release compatibility verification carry forward into Phase K. No ordinary-profile installation, tracking benchmark rerun, or release occurred.
+
+---
+
+# UX phase I (Onboarding) · 20 December 2026
+
+Private candidate for the owner-authorized Onboarding phase. [Acceptance cases](review/ux-phase-i/acceptance.md) were written before implementation. See the [review guide](review/ux-phase-i/REVIEW.md) and [roadmap closeout](../UX-POLISH.md#phase-i-closeout--20-december-2026).
+
+- Strict `npm run typecheck` and **256/256 tests across 25 files** passed (including new `tests/ux-onboarding.test.tsx` covering G13a first-install disclosures/state preservation/isolated sample and G13b failed-start guard, empty state, pinning hint, 5-stop tour, and paused Settings replay).
+- Isolated production build passed (45 files, existing Vite chunk-size and Lucide directive warnings remain) and was staged at `.output/ux-phase-i/chrome-mv3/` plus mirrored identically into `.output/ux-phase-a/chrome-mv3/`.
+- `python3 tracker/scripts/ux-phase-i-check.py` passed in disposable offline headless Brave with zero page errors and zero remote HTTP(S) requests ([results.json](review/ux-phase-i/results.json)):
+  - **First-install viewport & themes.** Verified `scrollHeight <= innerHeight` and `scrollWidth <= innerWidth` at `1280×800` in both light and dark modes with `How it works` and `Privacy & defaults` expandable disclosures preserving adjusted retention, unchecked archive toggle, and `Maybe later` deferral.
+  - **Pre-consent sample (`Keep One Line Private`).** Verified `Open` → `Discover` → `Hide` (`Include example.com` / `Hide name`), `0` worker commands during all steps, and `Escape` returning focus to `[data-welcome-sample="trigger"]`.
+  - **Post-consent empty state, pinning hint & 5-stop tour.** Verified `Start tracking` opens Overview with `Your first receipt is waiting for its first line.`, dismissible `PinningHint`, 5-stop `GuidedTour` (`0` worker commands, header `[data-tour-target="true"]` highlights, interactive Day/Week & 20m→30m budget & Hide name previews), `Settings → Appearance & voice` `Replay tour` while `Paused` with `Escape` focus return, `376 px` popup empty state, `760/360/320 px` reflow, reduced motion, and forced colours.
+- [Artifact audit](review/ux-phase-i/artifact-audit.json) confirms `background.js` and `manifest.json` match the immutable `0.6.1` baseline (`validationZipSha256`: `05aa025014d8daffd4e9b2952869b3e2001b4eb5b6c71f9c76a7d0ac449093a4`), `.output/ux-phase-a/chrome-mv3/` matches `.output/ux-phase-i/chrome-mv3/` across all 45 files, and all earlier preserved candidates remain unchanged.
+
+Owner visual/tactile review, manual screen-reader and 200% browser zoom checks, and Chrome release verification remain open. No ordinary-profile installation, tracking benchmark rerun, or release occurred.
+
+---
+
+# UX phases E+F+G · 20 December 2026
+
+Private candidate for the owner’s combined request. [Acceptance cases](review/ux-phase-efg/acceptance.md) were written before implementation. See the [review guide](review/ux-phase-efg/REVIEW.md) and [roadmap closeout](../UX-POLISH.md#phase-efg-closeout--20-december-2026).
+
+- Strict `npm run typecheck` and 32 tests passed in `sharing.test.ts`, `ux-reporting.test.tsx`, `phase3.test.ts` and `valuation.test.ts`. The isolated production build passed with existing large-chunk and Lucide directive warnings. Compared with D+H, the shared script grew 2,332 bytes. Popup entry size and shared stylesheet bytes were unchanged. Options added 2,801 script bytes and a separate 7,407-byte stylesheet.
+- `python3 tracker/scripts/ux-phase-efg-check.py` passed in disposable offline headless Brave with fictional records, blocked favicon lookups and synthetic character reports. [Machine results](review/ux-phase-efg/results.json) show no page errors or remote requests observed on the tested extension page.
+- **E.** Inspected nine receipt formats, the original proof, 320 px dark view and withdrawn state. Highlights proposed three with zero visible. Delayed encoding after joke approval, hid all and returned the old image last. Revocation, absent equivalent and unavailable delivery were checked before replacement. The local PNG download matched the current URL and blob length. Also checked name caps, character and observation switches, zoom, personality, valuation acknowledgement, simulated missing fonts and Retry, expiration and Refresh, simulated unsupported and cancelled native sharing, keyboard selection, forced colours and 320–1180 px containment.
+- **F.** Compared the 520 ms full release with the 280 ms quiet cut in the [fictional replay](review/ux-phase-efg/compare.html) at 1140 and 740 px, short and long, light and dark. Automated normal-speed playback and inspected still frames. Corrected an early seam at the top edge. Packaged checks covered stationary text rectangles, no commands on ordinary entry, a fresh direct receipt, reload and focus, week entry, day selection, repeat navigation, interruption by Tab, scroll or reduced motion, and forced colours.
+- **G.** Inspected all eight details on two stocks with Voice Off. Verified one accessible image, immediate interruption, below-fold stillness and manual Wrapped entry without replay. The initial arrow transition missed its accent because the listener captured an earlier scene. Corrected and reran that path.
+- The [artifact audit](review/ux-phase-efg/artifact-audit.json) confirms the established Reload mirror matches E+F+G and the worker and manifest match validation. The validation ZIP, unpacked build, original A, A.1, B+C and D+H are unchanged. No changes to accounting, permissions, deletion, diagnostics, PNG renderer, public projection or delivery adapter.
+
+Owner motion preference, manual screen reader and 200% browser zoom, actual OS chooser and Chrome release checks remain open. No external handoff, ordinary-profile installation or release.
+
+---
+
+# Radio CTA accent · 20 December 2026
+
+The owner requested radio buttons in the primary CTA colour. Shared `interaction.css` now assigns native radio inputs `accent-color: var(--action)` and uses the platform Highlight accent in forced colours. Native appearance, selection, disabled states, segmented choices and focus remain intact.
+
+Strict typecheck and isolated production build passed (existing bundle-size/Lucide warnings remain). A focused inline packaged check in disposable offline Brave verified exact computed accent/CTA colour equality in light/dark, native arrow-key selection and focus, disabled-option skipping, forced-colours native rendering and 320 px containment. Visually inspected the site-control radio group and CTA together. Results, light capture. No new unit tests for this CSS-only refinement.
+
+Updated D+H and its identical Reload mirror only. Manifest/background match validation; original validation ZIP/unpacked files and B+C/A.1/original-A comparisons remain unchanged. [Artifact audit](review/ux-phase-dh/artifact-audit.json). Existing manual accessibility and release gates remain open.
+
+---
+
+# Reflection editor refinement · 20 December 2026
+
+The owner reported the reflection editor as a cluttered input box. The packaged pre-fix capture reproduced a shared focus outline overriding the paper field (before). Updated only reflection markup and the private paper writing styles: ruled area, underline focus, concise prompt and associated optional label, automatic height where supported, aligned counter/actions and compact Save. Shared private Focus writing receives the same field treatment. No writing command or persistence changes.
+
+- `npm run typecheck` passed. `npm test -- tests/ux-private-controls.test.tsx tests/reflections-ui.test.tsx` passed **9/9 tests in two files**.
+- Isolated production build passed with the existing bundle-size and Lucide warnings.
+- `scripts/ux-reflection-check.py` passed in disposable offline headless Brave. Reproduced the original outlined field, then checked focused field presentation, long/multiline text, saved feedback, focus return, Escape, reduced motion and forced colours. Inspected 1180/360/320 px receipt writing in light/dark with no horizontal overflow. Visually inspected the new desktop and narrow ruled-field captures. Results, receipt context, narrow editor.
+- Updated `.output/ux-phase-dh/chrome-mv3/` and its identical `.output/ux-phase-a/chrome-mv3/` Reload mirror. Preserved original validation ZIP/unpacked files and B+C/A.1/original-A comparisons; manifest and worker still match the immutable validation build. [Artifact audit](review/ux-phase-dh/artifact-audit.json).
+
+Manual screen-reader and 200% browser-zoom review remain open. Earlier D+H completion and Chrome release limitations remain open. No ordinary-profile installation or release.
+
+---
+
+# UX phases D+H · 20 December 2026
+
+The owner authorized private controls and Focus completion together. [Review guide](review/ux-phase-dh/REVIEW.md), [acceptance examples](review/ux-phase-dh/acceptance.md), [roadmap closeout](../UX-POLISH.md#phase-dh-closeout--20-december-2026).
+
+- `npm run typecheck` passed. `npm test -- tests/ux-private-controls.test.tsx tests/ux-focus-completion.test.ts tests/ux-reporting.test.tsx tests/reflections-ui.test.tsx tests/valuation.test.ts tests/focus.test.ts` passed **48/48 tests in six files**. Covered partial note/rule commit and retry, failed valuation save/disable, composition, failed drafts, date fencing, failed/stale Focus lists, witness matching/one-shot consumption and existing reporting/reflection/Focus/valuation behavior.
+- A first regression run caught an introduced site-dialog unmount on ordinary invalidation; restored the existing draft-preserving behavior before the final passing run. Packaged checks also drove corrections to saved-feedback focus across a redacted read and global input interruption of the completion effect.
+- Isolated production build passed with existing bundle-size and Lucide directive warnings. No direct build into the immutable validation path.
+- `python3 tracker/scripts/ux-phase-dh-check.py` passed in disposable offline headless Brave using fictional records and presentation-only Focus reports. Actual packaged UI verified partial-save wording and recovery, failed valuation draft retention, deliberate writing focus, confirmed Saved feedback/focus return, reminder draft/saved time, diagnostic enable/refresh/clear/disable, paused restrictions and Focus fields. Verified a witnessed timed effect, still early/delayed/unavailable results, open divider acknowledgement, no automatic accomplishment focus, interruption by input, no replay, reduced-motion/forced-colour fallback, later return and 320/360/760/1180 px containment in light/dark. The repeated-report command sequence remained the existing `read`, `focusViewed`; the effect adds no worker calls. [Machine result](review/ux-phase-dh/results.json). Visually inspected witnessed completion, the 320 px dark still composition, partial-save dialog and failed valuation form.
+- Running the same initial partial-save assertion against preserved B+C reproduced its missing explanation after the note had already committed (expected failure). No baseline artifact was edited.
+- D+H is staged at `.output/ux-phase-dh/chrome-mv3/` and copied identically into `.output/ux-phase-a/chrome-mv3/`. Manifest and background remain byte-identical to 0.6.1; original validation ZIP/unpacked files and B+C/A.1/original-A comparisons remain unchanged. [Artifact audit](review/ux-phase-dh/artifact-audit.json).
+
+No accounting, storage, data collection, diagnostic aggregation, badge, reminder re-arming, permissions, print renderer or public delivery changes. No ordinary-profile installation, worker inspector, comparative tracking rerun or release. Owner visual approval, a real end-to-end foreground timed finish/chime/popup, manual screen-reader/200% zoom and Chrome release checks remain open. G10’s broader intervention engine coverage retains its existing evidence. E–G and I–K remain separately gated.
+
+---
+
+# Checkbox and report-surface refinement · 20 December 2026
+
+The owner requested CTA-coloured checkboxes without hover and reported a remaining Day/Week flash. Inspection found the earlier fix preserved the controls but still unmounted Overview/Paper and inserted a generic loading box. The week-range line also appeared only in Week, changing the heading height.
+
+**Changes.** Shared checkbox faces now use `--action` lime with a dark tick and static border. Removed the label hover/press effects and checkbox press outline. The native checkbox input, label, checked/disabled semantics and focus ring remain; forced colours return to the platform checkbox. Overview and the actual paper article now remain mounted through delayed/error reads with old private values withdrawn. Pending surfaces hold their measured prior height, preserve the paper stock/cut edge and disable report interactions; the week-range line is reserved in both modes. Removed the generic placeholder and the Overview period key that forced remounts. Routine same-date reflection drafts, latest-read fencing, consent-off removal and the Type date removal remain intact.
+
+**Focused evidence.**
+
+- Revised acceptance checks first failed on three existing unmount paths before the fix. `npm run typecheck` passed. `npm test -- tests/ux-reporting.test.tsx tests/reflections-ui.test.tsx` passed **12/12 tests in 2 files**, including mounted surface identity, redacted pending/error content, superseded reads, invalidation, consent-off removal and reflection drafts.
+- Isolated `npm run build` passed; existing bundle-size and Lucide warnings remain.
+- Updated `scripts/ux-phase-bc-check.py` passed in disposable offline headless Brave. Verified identical input/label faces before/after hover for checked and unchecked boxes in light/dark; the checked fill matches its CTA accent token. Keyboard focus and native forced-colours appearance passed. Held Day/Week reads on both surfaces kept the same report/control DOM nodes and their heights within 1 px while excluding the previous fictional site name. Existing calendar, error/retry, 320–1180 px, dark/still/forced-colours, chart drill and popup readout checks also passed. A direct focus probe is used because the native browser tab-order setting did not return the checkbox via a Tab/Shift+Tab round trip.
+- Visually inspected light checkbox, dark checkbox, pending paper and pending overview.
+
+The final B+C candidate and established `.output/ux-phase-a/chrome-mv3/` Reload copy match in every file. Worker, manifest and original artwork/fonts remain byte-identical to validation. The A/A.1 comparison candidates, original 0.6.1 ZIP digest and every original unpacked validation file remain unchanged. No accounting, badge, storage, permissions or network change. Native toolbar/physical feel and the owner's exact visible timing remain manual review; screen-reader and Chrome release checks were not repeated.
+
+---
+
+# Calendar refinement · 20 December 2026
+
+The owner requested removal of “Type date”. Removed the button, native date-entry panel, draft/error state and unused styles from Overview and Receipt. The custom calendar retains keyboard selection, bounds, month navigation, period steppers, Today, Escape, outside dismissal and focus return. Updated the current design/acceptance contract to supersede the earlier native-date alternative requirement; the original B+C evidence below describes the initial implementation before this refinement.
+
+- `npm run typecheck` passed; `npm test -- tests/ux-reporting.test.tsx` passed **7/7** remaining focused tests. Removed the obsolete native-entry test.
+- Isolated `npm run build` passed with the existing bundle-size/Lucide warnings. The revised `scripts/ux-phase-bc-check.py` passed in disposable offline Brave, verifying no Type date button or native date input on either surface, plus calendar keyboard/focus, report shells, 320–1180 px containment, themes/still/forced colours, chart drill and popup readout checks. The updated 320 px Receipt calendar capture was visually inspected.
+- Updated `.output/ux-phase-bc/chrome-mv3/` and copied all files identically into the existing `.output/ux-phase-a/chrome-mv3/` Reload path. Manifest and background worker still match 0.6.1 byte for byte. The A/A.1 comparisons, original validation ZIP digest and every original unpacked validation file remain unchanged. No tracking, badge, storage, permissions or data-path changes. Existing manual accessibility and Chrome release checks remain open.
+
+---
+
+# UX phases B+C · 20 December 2026
+
+The owner explicitly authorized Everyday reporting and Calendar together. Private candidate `.output/ux-phase-bc/chrome-mv3/`; the existing `.output/ux-phase-a/chrome-mv3/` Reload path receives the same files. A.1, original Phase A, and the immutable 0.6.1 validation build/ZIP remain preserved. Later phases are not authorized by this change.
+
+**Implementation.** Changed `src/ui.tsx`, `src/personal-ui.tsx`, `src/personal.css` and added `src/period-picker.tsx`. Overview and Receipt keep their heading and period controls mounted across Day/Week, date and failed reads. A requested period replaces old figures with a reserved status/placeholder; existing request tokens fence stale results. Privacy invalidations withdraw the report immediately. Routine same-date focus refreshes preserve an unfinished reflection. Chart inspection uses a shared readout, focuses the daily heading on deliberate drill-down, and restores the weekday mark on returning to Week. Pointer and keyboard inspection follow the latest input and preserve keyboard selection when the pointer leaves. Popup contributors have a fixed readout lane; simultaneous reminder actions have distinct labels and emphasis.
+
+The custom calendar and native Type date path share retention/future bounds and Monday conversion on both surfaces. Calendar month/day exploration stays local, includes six fixed rows, roving date focus, Arrow/Home/End/Page Up/Page Down navigation, week selection, Today indication, full date labels, footer, close, Escape and outside dismissal. Native editing uses Apply/Enter, Cancel, validation and opener focus return. No missing duration is inferred and retained empty dates remain selectable.
+
+**Focused verification.**
+
+- Acceptance examples were written first in `tests/ux-reporting.test.tsx`. The first run reproduced the unmounted report controls and absent calendar/native UI before implementation.
+- `npm run typecheck` passed. `npm test -- tests/ux-reporting.test.tsx tests/reflections-ui.test.tsx tests/sharing.test.ts` passed **21/21 tests in 3 files**. Includes leap/non-leap month clamping, year crossing, invalid dates, native Apply/Cancel, calendar-local exploration and retained empty weeks, keyboard month/week navigation, held/superseded reads, error/Retry shell identity, same-date reflection draft preservation, immediate invalidation withdrawal and consent-off frame removal.
+- `npm run build` passed in an isolated staging directory, preserving the original production output. Existing Vite chunk-size and Lucide directive warnings remain.
+- `scripts/ux-phase-bc-check.py` passed against the final packaged B+C candidate in a disposable offline headless Brave profile with fictional encrypted records. It exercises mounted control identity through delayed Day/Week and error/Retry reads on both screens, no commands during calendar exploration, native Apply/Cancel, keyboard/Escape/focus return, 320/360/760/1180 px layouts, dark/system theme, reduced motion, forced colours, chart inspection/drill/focus return and weekday restoration. A presentation-only validated report fixture supplies simultaneous daily/Focus reminders and two contributor segments; primary/secondary emphasis, explicit Focus receipt wording, fixed readout geometry, pointer/keyboard handoff and Escape are inspected. No ordinary profile or worker inspector is used. The first browser launch was blocked by the sandbox; subsequent runs used the authorized disposable browser execution. Focused checks exposed and corrected Escape after a disabled month boundary, a 760 px receipt calendar overflow and stale pointer dominance after keyboard focus.
+
+**Synthetic visual evidence.** Overview calendar, Overview pending, 320 px Overview, 320 px Receipt, dark/still calendar, Receipt pending, simultaneous popup reminders. The calendar and popup captures were visually inspected.
+
+**Boundaries.** No edits to the background, coordinator, core, browser, badge, Focus accounting, repository, protocol or manifest sources. The final packaged manifest/background worker and all original artwork/fonts match the validation baseline byte for byte. All files match the Reload mirror. The original A/A.1 candidates were checked unchanged before and after copying. The 0.6.1 ZIP still matches every original unpacked file and its SHA-256 remains `05aa025014d8daffd4e9b2952869b3e2001b4eb5b6c71f9c76a7d0ac449093a4`. No tracking experiment, extended accuracy test, new permission/dependency, storage/schema change, network path, export renderer change, ordinary-profile installation or release.
+
+**Remaining review.** Owner review of the actual native toolbar and physical interaction feel, screen-reader speech and 200% browser zoom remain manual checks. The packaged run uses one reporting zone and fictional empty/short records; the full timezone/DST, hundreds-of-rows, cross-browser and integrated UX matrices were not repeated. Chrome release compatibility and D–K retain their existing gates. The timer/badge rollback investigation remains unchanged; B+C does not change the counting engine.
+
+---
+
+# UX phase A.1 refinement · 20 December 2026
+
+The owner reported 61/62 manual checks passed on Phase A and requested these corrections before approval. The [A.1 refinement record](../UX-POLISH.md#phase-a1-refinement--20-december-2026) describes the scope and explicit Phase B gate. The separately staged candidate is `.output/ux-phase-a1/chrome-mv3/`. At the owner’s subsequent request, all 44 files were copied and hash-verified at `.output/ux-phase-a/chrome-mv3/` for Reload in place. The initial Phase A build was preserved at `.output/ux-phase-a-original/chrome-mv3/`. The original 0.6.1 ZIP and unpacked build were verified unchanged after copying.
+
+Focused verification used [ux-phase-a1-check.py](scripts/ux-phase-a1-check.py) in disposable offline Brave profiles against the preserved 0.6.1, initial UX Phase A and refined A.1 packages. The check held the actual mutation and its existing authoritative read separately, supplied synthetic sealed fixture data, and used an explicit focus event in the headless Focus test when needed. It suspended UI callbacks for 3.1 seconds to model missed display ticks. The worker's timer state was neither edited nor time-scaled. All captures contain synthetic activity.
+
+| Check | Observed result |
+| --- | --- |
+| Strict TypeScript and production build | `npm run typecheck` and isolated staged `npm run build` passed. Established Vite chunk-size and Lucide directive warnings remain. |
+| Affected UI tests | `npm test -- tests/reflections-ui.test.tsx` passed **5/5**. |
+| Toolbar stability | In baseline and Phase A, ordinary popup height ranged from 395.7 to 462.8 CSS px during Pause/Resume; receipt action y ranged from 333.7 to 400.8 px. Pause/Resume widths changed from 39.1 to 51.7 px. In A.1, height held 398.7 px, receipt action y held 336.7 px, toggle width held 64 px through pending command, pending authoritative read, and confirmation of both actions. Duplicate click fences, interrupted command and Retry passed. Dark reduced-motion pause/resume retained the same footprints. |
+| Receipt Day/Week | A deliberately held read unmounted both period controls and paper in the baseline, Phase A and A.1. The existing `changePeriod` path is the known Phase B dependency. Added a specific stable-shell and no-flash G5 requirement. |
+| Focus clock | Original and Phase A display traces showed 24:58 → 24:55 on return, then 24:54; each reinstalled the display interval three times. A.1 showed the same accurate values with **zero interval restarts**, equivalent session id, phase, anchor, deadline, elapsed and paused status throughout. The explicit return reconciliation was within a second of wall-clock expectation, before releasing the held existing read. No additional polling, worker calls or timing methodology. |
+| Website form, spacing and selection | Restored both aligned forms and Focus site add row, responsive horizontal at 1180/760/420 px, stacked at 360/320 px. Restored hostname/detail/Edit hierarchy. Site modal radio hover and Focus segmented hover were visually still; radio keyboard focus and fixed radio choice geometry in forced colors passed. The Settings heading stayed at the same coordinates on rule save. Site mode descriptions reserve the appropriate wrapped slot while keeping only the active explanation visible. |
+| Visual audit | Compared onboarding, Overview, private receipt, Numbers only share editor, Focus configuration, site editor/decision choices, popup and all Settings categories. Reviewed spacing improvements to disclosure paragraphs, headings, grouped fields and dialog content; preserved fixed paper and local artwork. |
+
+**Evidence:** baseline form, Phase A form regression, A.1 form, restored saved rule, compact layout, Focus add before and after, site dialog before and after, radio hover before and after, keyboard focus, pause await-read before and after, paused, resuming, dark paused, geometry.
+
+**Artifact audit.** Original ZIP SHA-256 remains `05aa025014d8daffd4e9b2952869b3e2001b4eb5b6c71f9c76a7d0ac449093a4`. CRC and all 44 files match the original unpacked validation directory. The A.1 manifest and worker match both earlier builds byte for byte, and all 35 packaged artwork/font/license files are identical to the baseline. No worker, protocol, schema, retention, diagnostic, permission or network behavior changes. No ordinary profile installation, release, long tracking test or comparative accuracy run.
+
+**Remaining review.** Native popup opening and physical interaction feel on the owner's Brave are manual re-review items. The Focus test used a controlled callback delay and synthetic window focus in headless mode; the exact device-specific observation is not a captured trace. Genuine elapsed time still reconciles on return. Real reminder or site-notice withdrawal can change content immediately for privacy and correctness. Approval of A.1 remains pending. No Phase B implementation was started.
+
+---
+
+# UX phase A foundations · 20 December 2026
+
+The owner authorized the [foundations phase](../UX-POLISH.md#phase-a-closeout--20-december-2026) only. The separately staged private candidate is `.output/ux-phase-a/chrome-mv3/`. The existing 0.6.1 tracking validation record below continues to describe the original artifact.
+
+| Focused check | Observed result |
+| --- | --- |
+| Strict TypeScript | `npm run typecheck` passed. |
+| Affected existing unit/UI checks | `npm test -- tests/reflections-ui.test.tsx tests/sharing.test.ts` passed **13/13 tests in 2 files**. |
+| Production build | `npm run build` passed in the isolated staging directory. Established Vite chunk-size and Lucide directive warnings remain. Candidate contains packaged assets and third-party notices. |
+| G1 · interaction | [Packaged Phase A check](scripts/ux-phase-a-check.py) passed in a fresh offline Brave profile. Measured stable hit rectangles, lime hover and inset press, disabled next-period hover/press suppression with no extra commands, rapid main navigation reversal, immediate current markers, delayed theme save, and a single Pause mutation despite a second pointer click. An existing Numbers only PNG delivery was held to inspect native disabled fieldset and pending delivery controls, then completed locally. |
+| G2 · keyboard and still states | Cancel receives initial native modal focus. Tab and Shift+Tab stay in the modal or browser chrome, Escape restores the original available opener, and disabled Configure returns to the adjacent hostname field. Native radio focus, disclosure toggling, live reduced-motion change and forced-colors native select focus passed. An injected failure of an existing preference command exposed the existing interrupted recovery state and Retry recovered the prior setting. |
+| G3 · layout and themes | Light and dark resting/hover states, live system changes, 320 and 360 px Focus and Overview reflow, 376 px packaged popup-document width, private warm paper, 200% actual browser zoom on the receipt, wide Settings and forced colors checked. Visually inspected synthetic screenshots. |
+| G15 · preserved behavior | Existing short `diagnostics-check.py` passed against the same staged candidate, exercising default off, opt-in, aggregate JSON export with reason groups and absent example.com key, 360 px reflow, clear, pause, disable and exact time disclosure. Worker, manifest and static artwork are preserved. No new background calls were added by motion. |
+
+**Artifact audit.** The original ZIP CRC passed and every one of its 44 files still agrees byte for byte with `.output/chrome-mv3/`. SHA-256 of `.output/internetreceipt-private-0.6.1.zip` remains `05aa025014d8daffd4e9b2952869b3e2001b4eb5b6c71f9c76a7d0ac449093a4`. The candidate worker SHA-256 matches the original `377d1c95b0e32ab7d0c9e5c4b07984ebeb9ebb5de636610aa9f791767453aa5e`, and both manifests match `e46c363525deab1a47158ff1f8357c5372217764d91a1854c1c6704be1e54a03`. Five required permissions, optional notifications, incognito denial, CSP, protocol 8, schema 6 and all data paths remain intact. The initial sandbox browser launch failed; subsequent checks used explicitly isolated, offline temporary profiles. No ordinary profile or external share target was used. Prior tracking accuracy and long-running checks were not repeated.
+
+**Synthetic review captures:** popup rest, hover, press, dark, Settings light, Settings dark, pending Pause, native modal, 360 px segmented and disabled states, forced colors, pending proof, interrupted recovery.
+
+**Remaining review.** Physical interaction feel, native toolbar popup opening, screen-reader speech and the full cross-browser and integrated UX matrix remain for owner or later authorized review. No signature reveals, reporting redesign, calendar, share proof redesign or other subsequent UX phase was started. Await the owner's approval before proceeding to B.
+
+---
+
 # Tracking transparency · 19 December 2026
 
 **Private build 0.6.1.** Implemented the owner-authorized distinct manifest/package version, exact private Overview durations, and optional encrypted tracking diagnostics. The opt-in diagnostic field lives in the authenticated schema-6 control record; the report protocol is 8. Diagnostic storage uses fixed reason codes, daily aggregates, up to seven reporting dates and a 32 KiB serialized budget. The existing observation path, eligibility, five-second sustained sound qualification, 60-second checkpoints, 90-second gap, inactivity options, receipt formatting and public print projection remain intact.
@@ -318,7 +499,7 @@ Strict typecheck, all 56 tests and the production build passed. Inspection of th
 
 Private build 0.4.4 implements the approved simplified receipt print. All daily and weekly receipt styles end with “Your internet, itemized.”. The public projection and PNG no longer contain coverage details or hidden-total footer notices. The estimate heading, period/“so far” marker and relevant pooled Other sites row remain. The private editor shows the exact visible-name count, hidden-total inclusion and incomplete-coverage warning near delivery, as well as coverage and cutoff beside the preview. Personality-only pixels retain the strict illustration, title, caption and wordmark.
 
-Strict typecheck, all 56 tests and the production build passed. A regression test first reproduced the public coverage field, then verified the public projections are equal at fixed stats across complete and partial coverage. The packaged sharing check passed in disposable Brave for all 63 daily, weekly and personality-only combinations and the additional partial, long-name, font, disclosure and delivery cases. The printable text confirmed the brand footer in each receipt and no technical footer warnings. Complete and partial receipt PNGs were byte-identical at fixed approved inputs; the partial case retained its private editor warning. The approved PNG and actual download were byte-identical, with no extension-origin HTTP(S) events observed. [Synthetic simplified receipt](review/synthetic-brand-footer-receipt.png). No new permissions, state migration or tracking change. No ordinary-profile access or release.
+Strict typecheck, all 56 tests and the production build passed. A regression test first reproduced the public coverage field, then verified the public projections are equal at fixed stats across complete and partial coverage. The packaged sharing check passed in disposable Brave for all 63 daily, weekly and personality-only combinations and the additional partial, long-name, font, disclosure and delivery cases. The printable text confirmed the brand footer in each receipt and no technical footer warnings. Complete and partial receipt PNGs were byte-identical at fixed approved inputs; the partial case retained its private editor warning. The approved PNG and actual download were byte-identical, with no extension-origin HTTP(S) events observed. Synthetic simplified receipt. No new permissions, state migration or tracking change. No ordinary-profile access or release.
 
 ---
 
@@ -326,7 +507,7 @@ Strict typecheck, all 56 tests and the production build passed. A regression tes
 
 Private build 0.4.3 proposes the top three recorded websites by estimated browsing time in Highlights, skipping excluded sites. The shortlist is derived from the selected daily or weekly period and does not require catalogue membership. Numbers only remains the default, and the exact names and any eligible site joke require explicit approval. The separate reviewed exact-key site humor catalogue is unchanged.
 
-Strict typecheck, all 55 tests and the production build passed. The revised tests first reproduced the catalogue-filtered shortlist, then verified actual ranking, deterministic ties, exclusions, fewer than three names, all names hidden before approval, and the distinct site-joke gate. The packaged sharing matrix passed in disposable offline Brave, including the 63 standard combinations, the revised partial-period cases and a synthetic leading-three list entirely outside the site humor catalogue. Browser checks showed zero names before approval, exactly three after approval, none after Hide all, an adjusted list after exclusion and no unreviewed joke. PNG byte equality, stale preview safety and native mock paths passed. No extension-origin HTTP(S) events appeared. [Synthetic Highlights editor](review/synthetic-actual-highlights.png). No change to permissions or ordinary-profile data; Phase 5 and publication remain separately gated.
+Strict typecheck, all 55 tests and the production build passed. The revised tests first reproduced the catalogue-filtered shortlist, then verified actual ranking, deterministic ties, exclusions, fewer than three names, all names hidden before approval, and the distinct site-joke gate. The packaged sharing matrix passed in disposable offline Brave, including the 63 standard combinations, the revised partial-period cases and a synthetic leading-three list entirely outside the site humor catalogue. Browser checks showed zero names before approval, exactly three after approval, none after Hide all, an adjusted list after exclusion and no unreviewed joke. PNG byte equality, stale preview safety and native mock paths passed. No extension-origin HTTP(S) events appeared. Synthetic Highlights editor. No change to permissions or ordinary-profile data; Phase 5 and publication remain separately gated.
 
 ---
 
@@ -336,7 +517,7 @@ Private build 0.4.2 implements the user's approved aggregate-only personality el
 
 - Strict typechecking, all 54 tests across seven files and the production build passed. The revised tests first reproduced the previous suppression, then verified a synthetic Channel Surfer from accepted aggregate statistics with zero complete quarters on both current and historical daily and weekly periods, and confirmed a missing comparison window still suppresses the comparison. The worker export check recognizes an earned character on a partial date.
 - `python3 tracker/scripts/sharing-check.py` passed in a disposable offline Brave profile with all 63 standard sharing combinations, plus a historical partial date with zero complete observation quarters, earned character in the actual receipt, an actual personality-only download, and an actual Square receipt with four approved names, included character and missing-time marker. Preview/download byte equality, stale preview invalidation, disclosure controls, name collision refusal and native mocked delivery tests passed. No extension-origin HTTP(S) events were observed.
-- [Synthetic partial receipt](review/synthetic-personality-partial-receipt.png) and [character-only print](review/synthetic-personality-partial-print.png). Both use synthetic records. No real activity or ordinary profile was accessed. The production manifest remains on the existing five required permissions and optional notifications grant. Phase 5 and release remain separate.
+- Synthetic partial receipt and character-only print. Both use synthetic records. No real activity or ordinary profile was accessed. The production manifest remains on the existing five required permissions and optional notifications grant. Phase 5 and release remain separate.
 
 ---
 
@@ -348,7 +529,7 @@ Private build 0.4.1 adds the authorized opt-in daily receipt reminder. The defau
 - `python3 tracker/scripts/reminder-check.py` passed in a disposable offline Brave profile. The real Settings control initially showed 22:00, accepted a different time while the reminder was off, fit 360 px, and kept the alarm absent after a simulated declined permission and an actual refused worker enable command without permission. The fresh optional permission prompt did not complete in headless Brave. No extension-origin HTTP(S) requests were observed.
 - `python3 tracker/scripts/reminder-grant-check.py` granted notifications in a test-only disposable install and upgraded the same test profile to the unmodified production manifest with optional permission. Brave retained that previously granted permission. The Settings enable action scheduled a real one-shot alarm. Pause cleared it, resume repaired it. With encrypted synthetic activity and an adjusted upcoming clock minute, the actual alarm created the generic notification (the notification API returned its fixed ID) and scheduled the next date. Disable cleared the alarm and removed the optional permission. OS-level banner appearance, fresh headed permission-prompt approval and actual native notification click remain to be verified. The click-to-receipt route is covered by the synthetic adapter test. No real browsing, ordinary-profile installation, or public release occurred.
 - The final 0.4.1 `IR_QUICK=1 node tracker/scripts/brave-smoke.mjs` regression passed in a fresh Brave profile. It covered consent, positive synthetic foreground time, the actual 376 × 504 px toolbar, daily/weekly receipt downloads, all four recap scenes, encrypted storage canaries, archive controls, pause, date deletion, normal and damaged-key reset, and zero HTTP(S) netlog events attributed to the extension. An earlier run passed app assertions but the netlog had not finished flushing; the harness now polls for the complete log after browser close.
-- [Synthetic Settings reminder](review/synthetic-reminder-settings.png). This capture uses a changed time of 21:45 in Asia/Calcutta. The initial value is 22:00. The real alarm trace uses only a disposable test profile; it does not change the system clock.
+- Synthetic Settings reminder. This capture uses a changed time of 21:45 in Asia/Calcutta. The initial value is 22:00. The real alarm trace uses only a disposable test profile; it does not change the system clock.
 
 The reminder does not wake a closed browser or a sleeping device. Delayed alarms more than 15 minutes late are skipped. A day without recorded time has no reminder, and tracking paused or reset prevents delivery. Notification display remains under browser and operating-system control. Phase 5 and broader release testing remain separately gated.
 
@@ -385,7 +566,7 @@ The final 0.4.0 package also passed the existing quick Brave regression (`IR_QUI
 
 ## Synthetic visual review
 
-[Desktop editor](review/synthetic-phase4-editor.png), [360 px personality editor](review/synthetic-phase4-personality-mobile.png), [Original Square with selected websites](review/synthetic-phase4-original-square.png), [Midnight Portrait with Highlights](review/synthetic-phase4-midnight-portrait.png), [Terminal Story personality](review/synthetic-phase4-terminal-personality-story.png). These files contain synthetic values only. All styles and sizes were checked through the matrix. Story text uses the provisional central safe zone. Actual social-app overlay/crop checks and screen reader/200% zoom review still need controlled evaluation.
+Desktop editor, 360 px personality editor, Original Square with selected websites, Midnight Portrait with Highlights, Terminal Story personality. These files contain synthetic values only. All styles and sizes were checked through the matrix. Story text uses the provisional central safe zone. Actual social-app overlay/crop checks and screen reader/200% zoom review still need controlled evaluation.
 
 ## Remaining gates
 
@@ -399,14 +580,14 @@ The owner authorized five targeted improvements after Phase 3. The chart clarifi
 
 - Daily bars have full-height hover and focus targets, floating hour ranges and durations, a keyboard-dismissable tooltip and the existing text table. No hourly site attribution was added.
 - Enabled buttons, links, native selects, date controls, checkboxes, radio controls and disclosure summaries use a pointer cursor. Short surfaces fill the viewport with natural document overflow; longer pages still scroll.
-- The existing Original Portrait Numbers only PNG can include its earned character, fixed title and caption. The checkbox can remove it before review/save. No website names or private evidence are in the projection. [Illustrated synthetic preview](review/synthetic-illustrated-preview.png).
+- The existing Original Portrait Numbers only PNG can include its earned character, fixed title and caption. The checkbox can remove it before review/save. No website names or private evidence are in the projection. Illustrated synthetic preview.
 - The supported favicon permission is added for the private popup and overview after verification. The endpoint is extension-local and the source is the browser's own cache. Use grouped HTTP(S) roots and conventional www roots only; compare the default icon against fixed reserved `.invalid` roots. Cold, unavailable or unreadable icons use the monogram. No icon enters a shareable image.
 
 Strict TypeScript, 40 tests across five files, and the production WXT build passed. The generated manifest contains `tabs`, `idle`, `storage`, `alarms`, `favicon`, incognito denial, and the original restricted CSP. No hosts, content scripts, web-accessible favicon endpoint, history access or remote icon URLs were added.
 
 `python3 tracker/scripts/favicon-check.py` exercises a disposable profile, packaged copies with and without the favicon grant, synthetic loopback HTTPS root and www site visits, local cached images, unknown/default icons, offline access, permission removal, and permission warning comparison using Chromium’s own warning API. Brave 159.1.101.63 and Chrome for Testing 159.0.8154.6 showed the same combined warning, “Read your browsing history,” with or without the new permission. In both browsers the cold and warm cache lookups, offline results and permission removal behaved as expected. Test captures contained no matching extension-origin HTTP(S) or icon-related DNS resolver events. The no-network evidence is limited to the isolated browser profiles and synthetic checks; the release browser matrix remains pending.
 
-Both browsers passed the packaged UI checks for warm and www-root cached icons, cold monograms, hourly tooltip hover/focus and dismissal, enabled pointer cursors, illustrated preview and removal checkbox, short-page overflow and long-page scrolling. The final Brave run also downloaded the illustrated 1080 × 1350 PNG and verified identical decoded pixel hashes for the displayed preview and saved file. The actual toolbar target was unavailable through Playwright in the follow-up; the same SiteIcon component is used in the toolbar and verified overview, and the prior Phase 3 actual-toolbar measurements remain documented below. The UI check used authenticated synthetic records in a paused disposable profile. The prior tracking lifecycle gates remain applicable. A subsequent clarification adds the specific reason when no browsing personality is available, with the original character eligibility preserved. Strict typecheck, 41 tests, production build and the disposable Brave eligible/empty-period UI regression passed. The subsequent matching contributor markers and strip/row highlighting passed the packaged 376 px popup-document checks in Brave, including the pooled remainder, percentage tooltip and keyboard dismissal. [Synthetic popup](review/synthetic-matching-strip.png).
+Both browsers passed the packaged UI checks for warm and www-root cached icons, cold monograms, hourly tooltip hover/focus and dismissal, enabled pointer cursors, illustrated preview and removal checkbox, short-page overflow and long-page scrolling. The final Brave run also downloaded the illustrated 1080 × 1350 PNG and verified identical decoded pixel hashes for the displayed preview and saved file. The actual toolbar target was unavailable through Playwright in the follow-up; the same SiteIcon component is used in the toolbar and verified overview, and the prior Phase 3 actual-toolbar measurements remain documented below. The UI check used authenticated synthetic records in a paused disposable profile. The prior tracking lifecycle gates remain applicable. A subsequent clarification adds the specific reason when no browsing personality is available, with the original character eligibility preserved. Strict typecheck, 41 tests, production build and the disposable Brave eligible/empty-period UI regression passed. The subsequent matching contributor markers and strip/row highlighting passed the packaged 376 px popup-document checks in Brave, including the pooled remainder, percentage tooltip and keyboard dismissal. Synthetic popup.
 
 ---
 
@@ -435,7 +616,7 @@ The actual toolbar layout in the full Brave trace and final quick Brave trace wa
 
 ## Synthetic visual review
 
-All captures use the disposable profile's test sites and synthetic aggregates. [Toolbar dark](review/synthetic-phase3-popup-dark.png), [toolbar light](review/synthetic-phase3-popup-light.png), [day overview](review/synthetic-phase3-overview.png), [week overview](review/synthetic-phase3-week.png), [private receipt](review/synthetic-phase3-receipt.png), [360 px receipt](review/synthetic-phase3-receipt-mobile.png), [Numbers only](review/synthetic-phase3-numbers-only.png), Weekly Wrapped [scene 1](review/synthetic-phase3-wrapped-1.png), [scene 2](review/synthetic-phase3-wrapped-2.png), [scene 3](review/synthetic-phase3-wrapped-3.png), [scene 4](review/synthetic-phase3-wrapped-4.png).
+All captures use the disposable profile's test sites and synthetic aggregates. Toolbar dark, toolbar light, day overview, week overview, private receipt, 360 px receipt, Numbers only, Weekly Wrapped scene 1, scene 2, scene 3, scene 4.
 
 ## Remaining gates
 
@@ -481,9 +662,9 @@ The build after that full run added clock-specific recovery feedback and a safer
 
 These are test-profile captures with fictional test domains and synthetic activity. They contain no ordinary user activity. The popup was rendered as a packaged extension page at 376 × 560, and the full pages at 1080 × 850. The system dark appearance was reviewed.
 
-- [Popup](review/synthetic-brave-popup.png)
-- [Private daily receipt](review/synthetic-brave-private-receipt.png)
-- [Numbers only preview](review/synthetic-brave-numbers-only.png)
+- Popup
+- Private daily receipt
+- Numbers only preview
 
 ## Manifest and data path
 
@@ -505,7 +686,7 @@ No Phase 3 features or public release were initiated.
 
 ## Dropdown consistency follow-up
 
-On 17 December the tracker adopted the Phase 1B SelectControl and its Lucide chevron and focus styles. Its inactivity selectors preserve the prototype's 176 px width. The reporting-date selector uses the available column width for longer labels. Strict typecheck, 21 tests and production build passed again. The quick packaged Brave test checked all three surfaces (welcome, receipt date and settings) for 44 px height, 6 px radius, 14/42 px insets, an 18 px chevron and a 2 px inset focus outline. The rest of the quick smoke test passed as well. [Synthetic settings screenshot](review/synthetic-brave-settings-dropdown.png).
+On 17 December the tracker adopted the Phase 1B SelectControl and its Lucide chevron and focus styles. Its inactivity selectors preserve the prototype's 176 px width. The reporting-date selector uses the available column width for longer labels. Strict typecheck, 21 tests and production build passed again. The quick packaged Brave test checked all three surfaces (welcome, receipt date and settings) for 44 px height, 6 px radius, 14/42 px insets, an 18 px chevron and a 2 px inset focus outline. The rest of the quick smoke test passed as well. Synthetic settings screenshot.
 
 ## Actual toolbar popup follow-up
 
@@ -513,8 +694,8 @@ The previous test opened popup.html as a tab at a forced 376 px width, masking a
 
 The packaged toolbar test now opens the actual action popup without overriding its viewport. With four synthetic loopback sites the measured width was 376 CSS px, height 499 px, scroll width 376 px and receipt button bottom 490 px. All four contributor rows and the entire receipt action were visible. The settings shortcut opened and rendered Settings. Both light and dark captures were inspected; the quick consent, export, storage and reset checks passed. The build and 21 tests passed.
 
-- [Corrected toolbar, dark](review/synthetic-brave-popup.png)
-- [Corrected toolbar, light](review/synthetic-brave-popup-light.png)
+- Corrected toolbar, dark
+- Corrected toolbar, light
 
 ## Tracking status correction
 

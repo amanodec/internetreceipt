@@ -10,7 +10,7 @@
 
 InternetReceipt currently answers *what* happened in the browser: estimated browsing time, grouped sites, visit counts, hourly patterns, Focus elapsed vs. browsing time, and hypothetical time valuation. It deliberately avoids moralizing or inferring intent.
 
-**Reflections** adds a quiet, user-authored layer for *why* the time looked the way it did and *what* came out of it—turning a passive log into a personal keepsake without turning InternetReceipt into a journaling app, task manager, productivity scorecard, or separate Focus history dashboard.
+**Reflections** adds a quiet, user-authored layer for *why* the time looked the way it did and *what* came out of it, turning a passive log into a personal keepsake without turning InternetReceipt into a journaling app, task manager, productivity scorecard, or separate Focus history dashboard.
 
 ### Feature scope and boundaries
 
@@ -18,7 +18,7 @@ InternetReceipt currently answers *what* happened in the browser: estimated brow
 | --- | --- | --- | --- |
 | **1. Daily Reflection** | **High.** The private daily receipt is already a personal artifact (`Paper` in [personal-ui.tsx](tracker/src/personal-ui.tsx)). A short annotation at the bottom of a day's slip explains spikes (*"sick day, watched lectures"*), records milestones (*"shipped 0.6.0"*), or sets a gentle note for tomorrow. | Strictly one optional, plain-text annotation per reporting date inside the private daily receipt (`kind === 'day'`). Weekly Receipts remain aggregate-only. | **Approved as proposed** |
 | **2. Focus Intention & Reflection** | **High.** Focus Sessions ([focus.ts](tracker/src/focus.ts), [focus-ui.tsx](tracker/src/focus-ui.tsx)) bracket a bounded block of time and culminate in a `FocusSlipCard`. Asking *"What are you focusing on?"* before Start and *"What did you accomplish?"* on the slip closes the loop cleanly. Explicitly saved reflections attach durably to the corresponding private daily receipt so they survive dismissing or replacing the Focus slip. | Both fields remain optional, single-click skippable, omitted from intervention screens, excluded from popup payloads, and decoupled from timer/blocking logic. No separate Focus history dashboard. | **Approved with durable daily-receipt attachment** |
-| **3. Website Notes** | **Scoped.** Users already configure per-site rules in [site-controls.tsx](tracker/src/site-controls.tsx) (`SiteControls` / `SiteDirectory`). A one-line private memo (*"Mainly used for educational content"*) explains why a site has—or deliberately does not have—a budget or timer. | Confined to `SiteControls` and `Settings → Website controls` (`SiteDirectory`). Savable independently of budgets/timers. Deleted on site exclusion with clear disclosure. Never shown in `popup.html` or `options.html#intervention`. | **Approved as proposed (lower-priority rollout phase R3)** |
+| **3. Website Notes** | **Scoped.** Users already configure per-site rules in [site-controls.tsx](tracker/src/site-controls.tsx) (`SiteControls` / `SiteDirectory`). A one-line private memo (*"Mainly used for educational content"*) explains why a site has (or deliberately does not have) a budget or timer. | Confined to `SiteControls` and `Settings → Website controls` (`SiteDirectory`). Savable independently of budgets/timers. Deleted on site exclusion with clear disclosure. Never shown in `popup.html` or `options.html#intervention`. | **Approved as proposed (lower-priority rollout phase R3)** |
 
 **What we deliberately reject:**
 - Rich text, Markdown, tags, folders, search, pinned notes, mood emojis, streaks, or a dedicated "Journal / Notes / Focus History" top-level tab.
@@ -35,19 +35,19 @@ InternetReceipt currently answers *what* happened in the browser: estimated brow
 2. **Reflecting on a previous day:** User steps through history with `PeriodNav` (`< [date] >` or date picker) on `Receipt` (`Day` mode) for any date within the active `retention` window (`7` / `30` / `90` / `365` days). Including dates with zero recorded browsing (e.g., an offline day or a `recovery`-only date), the receipt displays the same quiet **Add a reflection** slot.
 3. **Editing and deleting:** On a day with a saved reflection, the text renders directly on the receipt with subtle **Edit** and **Delete** text buttons (clearing text in Edit and saving deletes it cleanly).
 4. **Daily reminder integration (zero extra interruptions):**
-   - The existing `receipt-reminder` alarm ([reminder.ts](tracker/src/reminder.ts)) and toolbar popup (`"Your daily receipt is ready."`) remain **unchanged**—no extra alarm, no system notification, no reflection textarea inside the transient 376 px popup.
+   - The existing `receipt-reminder` alarm ([reminder.ts](tracker/src/reminder.ts)) and toolbar popup (`"Your daily receipt is ready."`) remain **unchanged**: no extra alarm, no system notification, no reflection textarea inside the transient 376 px popup.
    - When the user clicks **View receipt** from the reminder popup (opening `options.html#reminder`), the private receipt opens for the reminded date and gently surfaces the inline reflection prompt (`"Take a moment to note why today went the way it did (optional)"`) if no reflection exists yet.
 
 ### 2.2 Focus Intention and Reflection
 
-1. **Pre-start (optional intention):** On `FocusPage` ([focus-ui.tsx](tracker/src/focus-ui.tsx)), directly above **Start Focus**, a single-line optional input labeled **"What are you focusing on?"** (placeholder e.g. *"Optional — e.g., Finish draft or review PRs"*). Pressing **Start Focus** with the field blank works immediately with zero friction.
+1. **Pre-start (optional intention):** On `FocusPage` ([focus-ui.tsx](tracker/src/focus-ui.tsx)), directly above **Start Focus**, a single-line optional input labeled **"What are you focusing on?"** (placeholder e.g. *"Optional: e.g., Finish draft or review PRs"*). Pressing **Start Focus** with the field blank works immediately with zero friction.
 2. **During active or paused Focus:** `FocusPage` displays the intention quietly beneath the phase header (if provided). If the user pauses (`focusPause`), restarts the browser, or pauses global tracking (`status === 'paused'`), the intention remains preserved in encrypted storage.
    - **Intervention screen (`options.html#intervention`, [intervention.tsx](tracker/src/intervention.tsx)):** Intention is **omitted** from both the UI and the `Slip` IPC payload so a blocked-tab replacement never exposes private goals on a shared screen or to an unauthorized surface.
    - **Toolbar popup (`popup.html`):** Intention and accomplishment text are **excluded** from `popup.html` IPC payloads entirely (not merely hidden in React).
 3. **Natural completion (toolbar popup):** When a Focus session ends naturally, the existing `focus-nudge` card in `popup.html` offers **Start break** / **View Focus receipt** / **Dismiss** (unchanged compactness, zero user-authored text). Clicking **View Focus receipt** opens `options.html#focus` directly to `FocusSlipCard`.
 4. **Saving a Focus reflection durably to the Private Daily Receipt:**
    - On `FocusSlipCard` (after natural completion, **Finish now**, intervention **End session**, or `delayed: true` recovery), the card displays the original `intention` (if set) above the elapsed/browsing summary, and an inline prompt **"What did you accomplish?"** below the stats.
-   - When the user explicitly clicks **Save** on `FocusSlipCard` (`focusReflect`), the accomplishment text—along with the session's `intention` (if set) and compact timing metadata (`id`, `finishedAt`, `mode`, `plannedMs`, `elapsedMs`)—is written atomically to **both** the live `FocusSlip` and the corresponding private daily receipt's encrypted reflection record (`DailyReflectionRecord.focus` for `dateAt(slip.finishedAt, state.zone)`).
+   - When the user explicitly clicks **Save** on `FocusSlipCard` (`focusReflect`), the accomplishment text, along with the session's `intention` (if set) and compact timing metadata (`id`, `finishedAt`, `mode`, `plannedMs`, `elapsedMs`), is written atomically to **both** the live `FocusSlip` and the corresponding private daily receipt's encrypted reflection record (`DailyReflectionRecord.focus` for `dateAt(slip.finishedAt, state.zone)`).
    - **Survival across Dismiss & subsequent sessions:** Clicking **Dismiss** (`focusDismiss`), starting/finishing a break (`focusBreak` / `focusCancel` during `break`), or completing a subsequent Focus session clears or replaces only the ephemeral `FocusSlipCard`. The explicitly saved Focus reflection (both its `intention` and `reflection`) **remains attached to its private daily receipt** (`Paper` in `options.html#receipt`).
    - **Unreflected sessions:** If the user leaves **"What did you accomplish?"** blank and clicks **Dismiss** (or starts another session), nothing is written to the daily receipt, keeping unannotated timers lightweight and clutter-free.
    - **Viewing, editing, and deleting on the Private Daily Receipt:** On `Paper` (`kind === 'day'`), any saved Focus reflections for that date render in a compact **FOCUS REFLECTIONS** section above `"Thanks for browsing."`, with inline **Edit** and **Delete** controls (which also keep `FocusSlip.reflection` in sync if that slip is still displayed on `FocusPage`).
@@ -262,7 +262,7 @@ Stored in existing `'sealed'` object store under key `state.reflectionRefs[date]
 
 ```ts
 export type FocusReflectionEntry = {
-  id: string;               // FocusSlip.id (UUID) — enables idempotent upsert, edit, and delete
+  id: string;               // FocusSlip.id (UUID); enables idempotent upsert, edit, and delete
   finishedAt: number;       // epoch ms when session finished
   mode: 'timed' | 'open';
   plannedMs: number;        // 0 for open-ended
@@ -308,12 +308,12 @@ export type SiteNotesRecord = {
 ### 5.3 Protocol extensions & payload redaction (`protocol.ts`, `REPORT_PROTOCOL = 7`)
 
 - **New Commands** (accepted **only** from allowed `options.html` non-intervention routes in [background.ts](tracker/entrypoints/background.ts); rejected from `popup.html` and `options.html#intervention`):
-  - `{ kind: 'reflectionSet'; date: string; text: string }` — validates `date` within `[addDates(today, 1 - retention), today]`; empty `text` sets `record.text = null` (deleting the IDB record if `record.focus.length === 0`).
-  - `{ kind: 'focusReflect'; slipId: string; text: string }` — requires `state.focus.slip?.id === slipId` (else `'stale'`); upserts or removes the `FocusReflectionEntry` in `DailyReflectionRecord` for `dateAt(slip.finishedAt, state.zone)` and updates `state.focus.slip.reflection` in one atomic commit.
-  - `{ kind: 'focusReflectionSet'; date: string; id: string; text: string }` — edits or deletes an existing `FocusReflectionEntry` by `(date, id)` directly from `Paper`. Empty `text` deletes the entry (syncing `state.focus.slip.reflection = null` if `slip.id === id`); non-empty `text` updates it iff `id` currently exists in `DailyReflectionRecord.focus` (else `'stale'`).
-  - `{ kind: 'siteNoteSet'; key: string; text: string }` — validates canonical `key`, rejects excluded keys (`'invalid'`), enforces 500-note cap (`'limit'`); empty `text` deletes key (and deletes `'siteNotes'` if empty).
+  - `{ kind: 'reflectionSet'; date: string; text: string }`: validates `date` within `[addDates(today, 1 - retention), today]`; empty `text` sets `record.text = null` (deleting the IDB record if `record.focus.length === 0`).
+  - `{ kind: 'focusReflect'; slipId: string; text: string }`: requires `state.focus.slip?.id === slipId` (else `'stale'`); upserts or removes the `FocusReflectionEntry` in `DailyReflectionRecord` for `dateAt(slip.finishedAt, state.zone)` and updates `state.focus.slip.reflection` in one atomic commit.
+  - `{ kind: 'focusReflectionSet'; date: string; id: string; text: string }`: edits or deletes an existing `FocusReflectionEntry` by `(date, id)` directly from `Paper`. Empty `text` deletes the entry (syncing `state.focus.slip.reflection = null` if `slip.id === id`); non-empty `text` updates it iff `id` currently exists in `DailyReflectionRecord.focus` (else `'stale'`).
+  - `{ kind: 'siteNoteSet'; key: string; text: string }`: validates canonical `key`, rejects excluded keys (`'invalid'`), enforces 500-note cap (`'limit'`); empty `text` deletes key (and deletes `'siteNotes'` if empty).
 - **Updated Command:**
-  - `{ kind: 'focusStart'; ...; intention?: string }` — optional `intention` (defaults to `null`).
+  - `{ kind: 'focusStart'; ...; intention?: string }`: optional `intention` (defaults to `null`).
 - **Response error additions:**
   - Extend `Response` error union with `'quota' | 'limit'` so persistent `QuotaExceededError` or 500-note / 20-per-day caps return structured, non-fatal mutation errors without triggering `Coordinator.fault()`.
 - **Updated Projections & Trusted Scope Redaction (`Coordinator.report(..., scope)`):**
@@ -405,7 +405,7 @@ Every observation and UI command in [coordinator.ts](tracker/src/coordinator.ts)
 4. **Draft preservation & non-clobbering UI refreshes (Point 6):**
    - Currently in [ui.tsx](tracker/src/ui.tsx), `invalidate` events call `setReport(null)` and `manage(null)`, which briefly unmounts views and closes `SiteControls` every 60 seconds during active tracking!
    - **Fix required in `ui.tsx`:** Keep the previous `report` mounted while `load()` refreshes on `invalidate` (updating atomically on completion), and do **not** call `manage(null)` on `invalidate` unless `site` became excluded or `status === 'off'`.
-   - Inline editors in `Paper`, `FocusPage`, `FocusSlipCard`, and `SiteControls` hold active draft state keyed by target (`date`, `slipId`, `(date, id)`, `siteKey`) and **never** overwrite or clear an active draft on background `invalidate` refreshes or failed saves—clearing only on explicit Save success, Cancel, or target deletion/exclusion/reset.
+   - Inline editors in `Paper`, `FocusPage`, `FocusSlipCard`, and `SiteControls` hold active draft state keyed by target (`date`, `slipId`, `(date, id)`, `siteKey`) and **never** overwrite or clear an active draft on background `invalidate` refreshes or failed saves, clearing only on explicit Save success, Cancel, or target deletion/exclusion/reset.
    - `SiteControls` awaits save completion before closing (`manage(null)`); if a note save fails, `SiteControls` remains open with the user's draft intact and displays an inline error. When only the Private note changed, `SiteControls` dispatches **only** `siteNoteSet` (never `rule`), ensuring zero tracking interruption.
 
 ---
@@ -438,26 +438,26 @@ Following [AGENTS.md](AGENTS.md) and [ARCHITECTURE.md](ARCHITECTURE.md), write p
 
 ### 9.1 Unit & integration tests (Vitest + `fake-indexeddb`)
 
-1. **`repository.test.ts` — Schema, encryption, caps, and migration:**
+1. **`repository.test.ts` · Schema, encryption, caps, and migration:**
    - Encrypt/decrypt `DailyReflectionRecord` (`text`, `focus[]`) and `SiteNotesRecord` (`'siteNotes'`) with AAD binding; assert **zero plaintext canary strings** (daily reflection, intention, accomplishment, website note) appear in raw IDB `getAll()` dumps.
    - Enforce empty-record deletion (`text === null && focus.length === 0` removes `reflectionRefs[date]` and IDB key; empty `SiteNotesRecord` deletes `'siteNotes'` and sets `hasSiteNotes: false`).
    - Reject corrupted AAD, prototype-polluting keys, control chars, oversized text (`>500`, `>140`, `>400`, `>240`), `>20` Focus entries on one date, `>500` site notes, and invalid dates.
    - Migrate sealed `schema: 5` fixtures (`off`, `on`, `paused`, with active `FocusSession`, `FocusSlip`, `Day`, `recovery`, `reminder`, active `cursor`) to `schema: 6` cleanly without discarding history, consent, or `recovery`.
    - Verify `createKey` deferral: empty `'off'` `Repository.read(false, false)` creates `0` CryptoKeys and performs `0` writes.
-2. **`focus.test.ts` — Focus lifecycle & durable receipt attachment:**
+2. **`focus.test.ts` · Focus lifecycle & durable receipt attachment:**
    - `startFocus` with/without `intention`; whitespace normalizes to `null`; `pauseFocus` → `resumeFocus` → `reconcileFocus` (on-time and `delayed`) / `finishFocus` preserves `intention`.
    - `focusReflect` saves accomplishment to both `FocusSlip.reflection` and `DailyReflectionRecord.focus` for `dateAt(finishedAt, zone)`.
    - **Durability across dismissal & replacement:** Dismiss (`focusDismiss`) and start/complete a second Focus session; verify the first session's `intention` and `reflection` remain intact on the daily receipt (`DailyReflectionRecord.focus`), and saving a second session appends cleanly without overwriting the first.
-   - Edit and delete saved `FocusReflectionEntry` directly via `focusReflectionSet` (both while `FocusSlip` is live—verifying sync—and after `focusDismiss`); verify `cancelFocus` during `focus` discards unsaved `intention`.
+   - Edit and delete saved `FocusReflectionEntry` directly via `focusReflectionSet` (both while `FocusSlip` is live, verifying sync, and after `focusDismiss`); verify `cancelFocus` during `focus` discards unsaved `intention`.
    - `deleteFocusDate`, `delete(date)`, and `expireFocusDates` / `prune()` clear affected entries cleanly.
-3. **`protocol.test.ts` & `background` sender/payload tests — Boundary enforcement (Points 4 & 5):**
+3. **`protocol.test.ts` & `background` sender/payload tests · Boundary enforcement (Points 4 & 5):**
    - `validCommand` rejects `reflectionSet` / `focusReflect` / `focusReflectionSet` / `siteNoteSet` / `sites` when sent from `popup.html` or `options.html#intervention`.
-   - `Coordinator.report(..., 'popup')` (and `pause`/`resume`/`focusBreak`/`focusAcknowledge` from `popup.html`) returns `reflection: null`, `focusReflections: []`, `reflectionDates: []`, `focus.session.intention: null`, `focus.slip.intention: null`, `focus.slip.reflection: null` — verified by canary string absence across `JSON.stringify(response)`.
+   - `Coordinator.report(..., 'popup')` (and `pause`/`resume`/`focusBreak`/`focusAcknowledge` from `popup.html`) returns `reflection: null`, `focusReflections: []`, `reflectionDates: []`, `focus.session.intention: null`, `focus.slip.intention: null`, `focus.slip.reflection: null`, verified by canary string absence across `JSON.stringify(response)`.
    - `Coordinator.command('slip')` (`options.html#intervention`) returns **zero** `intention`, `reflection`, or `note` fields.
    - `previousReminderResponse()` adapts protocol `2..6` reports cleanly to `REPORT_PROTOCOL = 7`.
-4. **`sharing.test.ts` — Export & Weekly isolation (Point 4):**
+4. **`sharing.test.ts` · Export & Weekly isolation (Point 4):**
    - `export` (`Numbers`), `DailySummary` (`summary.ts`), `project()`, `renderPrint()`, and Weekly `Report` (`week: true`) contain zero user-authored text and remain byte-identical with or without saved Daily Reflections, Focus Intentions/Accomplishments, and Website Notes.
-5. **`coordinator.test.ts` — Non-interference, concurrency, deletion, retention, quota, and hardening (Points 3, 6, 7):**
+5. **`coordinator.test.ts` · Non-interference, concurrency, deletion, retention, quota, and hardening (Points 3, 6, 7):**
    - **Tracking non-interference:** Active site `A` credited across `0..60s` while `reflectionSet`, `focusReflect`, `focusReflectionSet`, and `siteNoteSet` run mid-interval: assert **exact millisecond parity** with a control run (`A = 60_000 ms`), unchanged `cursor`, `verified` badge, `fence`, `sequence`, and `generation`, and `partial === false`.
    - **Website Notes independence & exclusion:** Save/edit/clear a note with `minutes === 0 && !ask`; verify `sites` union lists it; verify `siteNoteSet` does not call `stop()`; verify `exclude(key)` atomically deletes the note and updates `hasSiteNotes`.
    - **Simultaneous editing, stale data, deletion, and retention:**
@@ -504,5 +504,5 @@ All earlier open questions are now resolved by owner approval:
 3. **Website Notes:** Kept as proposed, including saving notes independently of website budgets/timers, with deletion on site exclusion and clear disclosure in the confirmation dialog.
 4. **Intervention & Weekly isolation:** Focus intentions are omitted from intervention screens (`options.html#intervention`). Weekly Receipts (`kind === 'week'`) remain strictly aggregate-only.
 5. **Public export exclusion:** All user-authored text (Daily Reflections, Focus Intentions, Focus Accomplishments, Website Notes) is strictly excluded from all public exports (`Numbers`, `Personality`, `Valuation`, `DailySummary`).
-6. **Unauthorized payload stripping:** Sensitive text is excluded at the worker/protocol boundary from `popup.html` and `options.html#intervention` response payloads—not merely hidden in UI components.
+6. **Unauthorized payload stripping:** Sensitive text is excluded at the worker/protocol boundary from `popup.html` and `options.html#intervention` response payloads, not merely hidden in UI components.
 7. **Draft safety, failure isolation, and hardening parity:** Failed note saves preserve user drafts and never interrupt browsing measurement; simultaneous editing, stale targets, deletion, retention, quota failures, and `P0`–`P2` / T11 engineering hardening parity are mandatory verification gates.

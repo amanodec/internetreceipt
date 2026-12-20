@@ -1,0 +1,16 @@
+{
+  "fictional": true,
+  "offline": true,
+  "styleRatioPairs": 9,
+  "stockAccents": 16,
+  "remoteRequests": [],
+  "pageErrors": [],
+  "motionCommands": 0,
+  "proofRetired": true,
+  "downloadMatchesReview": true,
+  "chooser": "simulated cancellation and unsupported",
+  "comparisonWidths": [
+    1140,
+    740
+  ]
+}

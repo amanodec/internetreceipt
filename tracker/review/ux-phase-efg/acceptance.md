@@ -1,0 +1,6 @@
+# E + F + G · fictional acceptance cases · 20 December 2026
+
+- E. Open Numbers only in Original Portrait. Highlights proposes three names and shows zero. Approve, include a joke, change style, hold encoding and hide the names. Before releasing encoding expect a blank mat, no equivalent or delivery handle. Release out of order and save only the replacement. Check nine style/size pairs, individual names, limits, character, observation, personality and hypothetical modes. Try a missing font, expired proof, unsupported chooser and cancellation.
+- F. Compare the full edge and 280 ms top cut at normal speed on short and long sheets, including narrow widths. The right stays pinned as the left lifts. Check fixed text and hit boxes, no false hem, no replay on repeat entry, date change, reload or refresh. Interrupt on input, resize, scroll, reduced motion or withdrawal. Check a fresh direct entry and a week.
+- G. Start with Collector and Minimalist. Check all eight details on both stocks, one accessible original at rest, eligible Overview entry and manual Wrapped character scene only. Check a passive refresh, below-fold art and Voice Off.
+- Common. Check keyboard, forced colours, narrow and wide layouts, zero effect commands, no remote assets and unchanged validation files. Keep any unverified conditions explicit.

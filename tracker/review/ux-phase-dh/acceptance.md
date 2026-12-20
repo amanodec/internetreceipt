@@ -1,0 +1,12 @@
+# D+H acceptance examples · 20 December 2026
+
+Written before implementation; planned checks, not results.
+
+- Combined note/rule: commit a changed private note, reject the rule, keep the dialog and rule draft, explicitly report the partial commit; retry must not write the note twice.
+- Valuation: reject Save rate and Turn off. Keep the editable amount and committed configuration; only close after an authoritative successful result.
+- Writing: Add on a retained empty day, edit daily and dated Focus entries, cancel/Escape, composition and Cmd/Ctrl+Enter. Focus moves to the editor on deliberate edit and returns to the matching entry after save/cancel. A failed save preserves text. A late response cannot affect another date/slip. Invalidation withdraws the private draft.
+- Focus setup/running: Custom reveals only its fields, open mode has no deadline, tracking pause disables restrictions, timer pause explains lifted restrictions. Failed list reads stay distinguishable from an empty list; late list reads cannot reveal an old session.
+- Decisions: exhausted rule acknowledgement follows rule inputs; removing a rule preserves its note; exclusion explains removal. Focus interruption explains the verified blocked-tab closure before Return to focus. Blur/stale responses immediately remove old decision content.
+- Completion: only a continuously visible, focused Focus page with a recent running session may animate the matching confirmed timed slip and completion. No effect on initial load, compact popup, early/delayed finish, break or cancellation. Match IDs, phase, end time and deadline; at most once per mounted page, including skipped opportunities. Open finish receives only the brief divider acknowledgement. Reduced motion, forced colours, blur, input and hidden document settle immediately without replay. Elapsed and recorded browsing stay separate, zero and unavailable stay distinct. No new tick, read, chime, acknowledgement or permissions.
+- Settings: reminder draft differs from saved schedule, diagnostics keep exact values and export warning beside Export; clear/disable keep existing semantics. Deletion identifies the selected date/type and focuses Cancel.
+- Package: strict typecheck, focused UI/logic tests, production build in a separate staging directory; offline disposable Brave checks at desktop, 360/320 px, light/dark, reduced motion and forced colours. Preserve all earlier candidates and validation artifacts; mirror D+H to the existing Reload path.

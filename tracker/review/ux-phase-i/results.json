@@ -1,0 +1,15 @@
+{
+  "fictional": true,
+  "offline": true,
+  "laptopFitsWithoutScroll": true,
+  "sampleCommands": 0,
+  "tourCommands": 0,
+  "remoteRequests": [],
+  "pageErrors": [],
+  "widthsChecked": [
+    1280,
+    760,
+    360,
+    320
+  ]
+}

@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../../src/ui';
 import '../../src/app.css';
 import '../../src/personal.css';
+import '../../src/interaction.css';
 // The popup is a separate native surface. Its dismissal does not always change
 // the active tab or window, so signal the worker through the port lifetime.
 const lifecycle=chrome.runtime.connect({name:'popup-lifecycle'});

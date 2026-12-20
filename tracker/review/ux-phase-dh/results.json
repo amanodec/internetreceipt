@@ -1,0 +1,9 @@
+{
+  "browser": "159.0.8154.107",
+  "checks": "partial note/rule, failed valuation, writing focus, reminder draft, diagnostics, paused setup, timed witness, replay fencing, still early/delayed/unavailable, open divider, reduced motion, forced colours, later return, 320\u20131180 containment",
+  "repeatReportCommands": [
+    "read",
+    "focusViewed"
+  ],
+  "pageErrors": []
+}

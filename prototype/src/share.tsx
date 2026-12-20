@@ -416,7 +416,7 @@ function PrintEquivalent({ model }: { model: PublicPrint }) {
           )}
           {character && (
             <p>
-              {character.title} — {character.alt}
+              {character.title} - {character.alt}
             </p>
           )}
           {model.observation && <p>{model.observation}</p>}

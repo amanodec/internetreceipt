@@ -1,0 +1,16 @@
+{
+  "fictional": true,
+  "offline": true,
+  "remoteRequests": [],
+  "pageErrors": [],
+  "charactersVerified": 8,
+  "viewportsVerified": [
+    1280,
+    360,
+    320
+  ],
+  "reducedMotionVerified": true,
+  "forcedColorsVerified": true,
+  "doubleReleaseSkipped": true,
+  "shareReturnPreserved": true
+}
