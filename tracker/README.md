@@ -2,6 +2,12 @@
 
 Your internet, itemized.
 
+## Live build and upload ZIP
+
+The approved Phase K live build is `.output/chrome-mv3/`. Run `npm run build` in `tracker/` to rebuild it and replace the single canonical upload file, `.output/internetreceipt.zip`. Packaging requires Python 3 and verifies every ZIP entry against the build before replacing the previous ZIP. Upload `internetreceipt.zip` in the Chrome Web Store dashboard for this item and future updates. The manifest version must increase for subsequent store versions. Packaging does not submit or publish the extension.
+
+Earlier phase candidates and `internetreceipt-private-0.6.1.zip` are preserved historical validation artifacts. The phase-specific build instructions below document earlier reviews, not the current upload path.
+
 This separate MV3 extension records real activity after explicit opt-in. The fictional prototype is in [prototype/](../prototype/README.md). Phases 2, 3 and 4 were authorized on 17 December 2026. Brave on macOS is the first validation browser. The production personal experience reuses the visual prototype’s components and artwork with live private aggregates.
 
 ## Current scope and future work

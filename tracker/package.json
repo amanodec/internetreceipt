@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "wxt prepare && tsc --noEmit",
     "test": "vitest run",
-    "build": "wxt build && node scripts/notices.mjs"
+    "build": "wxt build && node scripts/notices.mjs && python3 scripts/package-build.py"
   },
   "dependencies": {
     "lucide-react": "1.33.0",
