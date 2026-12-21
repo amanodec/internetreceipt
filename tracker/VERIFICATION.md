@@ -1,3 +1,21 @@
+# Weekly Wrapped light personality scene · 21 December 2026
+
+The owner requested a warm-paper character scene in the extension and its store graphic. Scene 3 now uses the Original character art on fixed warm paper in both interface themes, with dark readable text, lime accents, matching paper transitions and a fixed light illustration stock in forced colours.
+
+- Added Original artwork assertions for earned and fictional sample scenes. Reproduced the mismatch with the former Midnight art, then passed all four focused Weekly Wrapped tests, strict typecheck and production build.
+- Verified the packaged scene with synthetic browsing in a disposable offline Brave profile: light and dark outer themes, 360 px reflow, reduced motion and forced colours. Captured the updated four-scene graphic and contact sheet as 24-bit RGB PNGs, with the store screenshot at 1280 × 800.
+- Confirmed the manifest, background worker and 453 historical artifact files are byte-identical. Main build and established Reload mirror match; the 47-entry canonical upload ZIP passed integrity and byte comparison. No ordinary-profile installation or submission occurred.
+
+---
+
+# Config description rebuild · 21 December 2026
+
+Rebuilt the approved live build after the owner's `wxt.config.ts` description update. `npm run typecheck` and `npm run build` passed, with the existing bundle-size and Lucide directive warnings. The generated manifest differs from the previous live manifest only in `description` (130 characters); version remains `0.6.1`. The background worker and all 453 historical artifact files remain byte-identical.
+
+The canonical `.output/internetreceipt.zip` contains 47 files (1,304,921 bytes). ZIP integrity, exact entry names and every entry's bytes match `.output/chrome-mv3/`. The established `.output/ux-phase-a/chrome-mv3/` Reload mirror matches the live build byte for byte. No application behavior changed, so browser interaction checks and unit tests were not rerun. Existing Chrome, accessibility and submission prerequisites below remain open. No submission or publication occurred.
+
+---
+
 # UX phase K (Chrome Web Store compliance & closeout) · 21 December 2026
 
 Following owner approval of Issues 1, 2, and 3, Issue 4 finalized Chrome Web Store submission documentation with zero application code changes or rebuilds:

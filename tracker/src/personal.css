@@ -1519,11 +1519,10 @@ a.text-btn {
   background: linear-gradient(180deg, #edebe2 0%, #f7f5ed 44%);
 }
 .scene-2 {
-  background: #171717;
-  color: #f7f5ed;
+  background: #edebe2;
 }
 .scene-2 .scene-backdrop {
-  background: radial-gradient(circle at 50% 44%, #232320 0%, #171717 68%);
+  background: #f7f5ed;
 }
 .scene-3 {
   background: #edebe2;
@@ -1535,7 +1534,7 @@ a.text-btn {
   top: 0;
   bottom: 0;
   width: calc(50% - 160px);
-  background: #171717;
+  background: #f7f5ed;
   opacity: 0;
   transform: translateX(0);
 }
@@ -1907,11 +1906,11 @@ a.text-btn {
 }
 .character-thread-svg .thread-stem,
 .character-thread-svg .thread-tail {
-  stroke: rgba(247, 245, 237, 0.34);
+  stroke: #817e74;
   stroke-width: 2;
 }
 .character-thread-svg .thread-accent {
-  stroke: rgba(221, 245, 104, 0.85);
+  stroke: #687724;
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -1934,15 +1933,15 @@ a.text-btn {
   font-size: 1.05rem;
   font-weight: 500;
   padding: 8px 16px;
-  border-top: 1px solid #ddf568;
-  border-bottom: 1px solid rgba(247, 245, 237, 0.22);
-  color: #f7f5ed;
+  border-top: 2px solid #ddf568;
+  border-bottom: 1px solid #dad7cc;
+  color: var(--ink);
 }
 .character-evidence-band {
   margin-top: auto;
   width: 100%;
   padding-top: 12px;
-  border-top: 1px dashed rgba(247, 245, 237, 0.32);
+  border-top: 1px dashed #817e74;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1950,12 +1949,8 @@ a.text-btn {
   gap: 10px 14px;
 }
 .character-evidence {
-  color: #c7c4ba;
+  color: var(--secondary);
   flex: 1 1 200px;
-}
-.scene-2 .button.secondary {
-  color: #f7f5ed;
-  border-color: #898880;
 }
 .character-fallback {
   flex: 1;
@@ -1975,15 +1970,12 @@ a.text-btn {
 }
 .fallback-total {
   font-size: clamp(4.2rem, 12vw, 5.8rem);
-  color: #ddf568;
+  color: var(--ink);
   line-height: 0.9;
 }
 .fallback-unit {
   font-size: 0.95rem;
-  color: #f7f5ed;
-}
-.thread-scene-2 .thread-rule {
-  background: #ddf568;
+  color: var(--ink);
 }
 .fallback-ledger {
   display: grid;
@@ -1993,7 +1985,7 @@ a.text-btn {
 }
 .fallback-ledger dt {
   font-size: 0.75rem;
-  color: #c7c4ba;
+  color: var(--secondary);
   text-transform: uppercase;
 }
 .fallback-ledger dd {
@@ -2298,6 +2290,10 @@ a.text-btn {
   }
   .weekly-scene .scene-backdrop {
     display: none;
+  }
+  .scene-2 .art {
+    background: #f7f5ed;
+    forced-color-adjust: none;
   }
   .rhythm-fill,
   .regular-bar span,

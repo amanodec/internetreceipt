@@ -215,6 +215,7 @@ it('renders steady pending frame, factual sparse fallback, full four-scene story
   expect(dom.document.querySelector('.scene-2')).not.toBeNull();
   expect(present).toHaveBeenCalledWith('weekly', 'collector');
   expect(dom.document.querySelector('.character-thread-svg.thread-collector')).not.toBeNull();
+  expect(dom.document.querySelector('.scene-2 .art img')?.getAttribute('src')).toBe('/assets/collector-original.png');
 
   await clickButton('Next');
   expect(dom.document.querySelector('.scene-3')).not.toBeNull();
@@ -283,6 +284,7 @@ it('renders steady pending frame, factual sparse fallback, full four-scene story
   expect(dom.document.querySelector('.scene-2')).not.toBeNull();
   expect(dom.document.body.textContent).toContain('The Tab Collector');
   expect(dom.document.body.textContent).toContain('Sample preview · Not shareable');
+  expect(dom.document.querySelector('.scene-2 .art img')?.getAttribute('src')).toBe('/assets/collector-original.png');
   await clickButton('Next');
   expect(dom.document.querySelector('.scene-3')).not.toBeNull();
   expect(dom.document.querySelector('.weekly-mini-paper .sample-stamp')?.textContent).toBe('Fictional sample');

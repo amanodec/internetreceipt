@@ -2,6 +2,8 @@
 
 ## Current authorization
 
+**21 December 2026 · Weekly Wrapped light personality scene authorized.** The owner requested the warm-paper personality scene and Original artwork in Weekly Wrapped itself and its Chrome Web Store screenshot. Apply the focused visual refinement to the main build, established Reload mirror and canonical upload ZIP. Preserve historical candidates, artwork, export styles, accounting and privacy behavior.
+
 **21 December 2026 · UX phase K approved and promoted to main build.** The owner approved Phase K Issues 1, 2, and 3, reviewed Issue 4 CWS submission materials, and requested applying the approved Phase K build to the live main build. `tracker/.output/chrome-mv3/` and the established Reload mirror `tracker/.output/ux-phase-a/chrome-mv3/` now carry the approved Phase K build (`InternetReceipt`, Issue 1-3 updates), while `tracker/.output/ux-phase-j/chrome-mv3/`, `tracker/.output/ux-phase-k1`..`k3`, earlier comparison candidates, and `internetreceipt-private-0.6.1.zip` remain preserved.
 
 **20 December 2026 · UX phase J authorized.** The owner approved Phase I and authorized Phase J (Weekly Wrapped): four editorial posters, continuous-thread transitions, 7-day rhythm strip, character-specific thread contacts integrated with Two Inks, mini-receipt tear release, factual sparse fallback, and share-route integration. The private review candidate is `tracker/.output/ux-phase-j/chrome-mv3/` with the established Phase A Reload mirror. Preserve I, E+F+G, D+H, and earlier comparisons, original artwork, validation artifacts, existing delivery checks, and data boundaries. Phase K (Integrated review) carries forward outstanding accessibility and Chrome compatibility checks.

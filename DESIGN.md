@@ -150,7 +150,7 @@ Four registration marks belong to the surrounding mat. Settle them inward on a v
 
 ### Weekly Wrapped
 
-Four scenes in order with numbered progress, Back, Next, exit and keyboard navigation. Let each scene have one idea and a large focal point. Open with the week total and fair change, follow with regulars and a supported shift, give the illustration center stage with private evidence, then show the private weekly receipt and both share actions. Use a factual fallback for sparse evidence. No automatic progression. Retain the selected week when exiting. Replace motion with immediate cuts for reduced motion.
+Four scenes in order with numbered progress, Back, Next, exit and keyboard navigation. Let each scene have one idea and a large focal point. Open with the week total and fair change, follow with regulars and a supported shift, give the Original illustration center stage on warm paper with lime accents and private evidence in both interface themes, then show the private weekly receipt and both share actions. Use a factual fallback for sparse evidence. No automatic progression. Retain the selected week when exiting. Replace motion with immediate cuts for reduced motion.
 
 ## Print specification
 

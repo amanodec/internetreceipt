@@ -483,7 +483,7 @@ export function Weekly({
                   </h2>
                   <div className="character-stage" data-character={earned.id}>
                     <CharacterThread id={earned.id} />
-                    <Art id={earned.id} style="midnight" />
+                    <Art id={earned.id} style="original" />
                   </div>
                   <p className="character-caption">{char.caption}</p>
                 </div>

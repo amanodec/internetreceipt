@@ -28,15 +28,6 @@
   --control-tint: #d2eb58;
 }
 .scene-3 { --canvas: #edebe2; }
-.scene-2 {
-  --canvas: #171717;
-  --surface: #232321;
-  --ink: #f7f5ed;
-  --secondary: #b9b7ae;
-  --edge: #898880;
-  --focus: #93b5ff;
-  --control-tint: #30302c;
-}
 
 :where(button, a[href], summary, select, input:is([type=checkbox], [type=radio], [type=date], [type=time], [type=range]), label:has(:is(select,input:is([type=checkbox],[type=radio],[type=date],[type=time],[type=range])))) {
   cursor: pointer;
