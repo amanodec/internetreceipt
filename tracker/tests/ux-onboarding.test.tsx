@@ -161,10 +161,15 @@ it('G13a: renders concise first-install view, keeps sample isolated, and preserv
 
   const doc = dom.document;
   expect(doc.body.textContent).toContain('Your internet,itemized.');
+  expect(doc.querySelector('.welcome-assurance')?.textContent).toContain('What it reads:');
+  expect(doc.querySelector('.welcome-assurance')?.textContent).toContain('No data is sent to our servers.');
   expect(button(doc, 'Start tracking')).toBeTruthy();
   expect(button(doc, 'Try the sample')).toBeTruthy();
   expect(button(doc, 'How it works')).toBeTruthy();
   expect(button(doc, 'Privacy & defaults')).toBeTruthy();
+  const welcomePolicyLink = doc.querySelector('.welcome-links a[href="privacy.html"]') as HTMLAnchorElement | null;
+  expect(welcomePolicyLink?.textContent).toBe('Privacy policy');
+  expect(welcomePolicyLink?.getAttribute('target')).toBe('_blank');
   expect(button(doc, 'Maybe later')).toBeTruthy();
   expect(doc.querySelector('.welcome-showcase')?.textContent).toContain('Fictional sample');
 
@@ -285,6 +290,12 @@ it('G13b: failed start never offers tour; confirmed start opens empty Overview, 
   await act(async () => { await Promise.resolve(); });
   await act(async () => { button(doc, 'Settings')!.click(); });
   await act(async () => { await Promise.resolve(); });
+  await act(async () => { button(doc, 'Data & privacy')!.click(); });
+  expect(doc.body.textContent).toContain('Cleanup may wait until your browser is open.');
+  expect(doc.body.textContent).not.toContain('Brave');
+  const settingsPolicyLink = doc.querySelector('a[href="privacy.html"]') as HTMLAnchorElement | null;
+  expect(settingsPolicyLink?.textContent).toBe('Privacy policy');
+  expect(settingsPolicyLink?.getAttribute('target')).toBe('_blank');
   await act(async () => { button(doc, 'Appearance & voice')!.click(); });
   const callsBeforeReplay = commands.length;
   await act(async () => { button(doc, 'Replay tour')!.click(); });

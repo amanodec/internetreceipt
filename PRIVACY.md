@@ -117,11 +117,73 @@ Delete any date from both histories or erase everything and stop in Settings. A 
 
 ## Chrome Web Store submission worksheet
 
-1. **Single purpose and listing.** Explain foreground controls and the independent toolbar reminder and Gentle notification opt-ins. Review the optional Gentle grant and single-purpose fit. Use the first sentence of the privacy boundary. In the first visible description explain domains, foreground estimates, tab counts, idle and sound indicators, aggregate tab counts even for excluded sites, private site jokes, personalities, both retention options, manual export, optional user-directed native image sharing where verified, and the tabs warning. Show fictional screenshots with sample labels. No promises of exact attention, invisibility or universal safety. Review [quality guidelines](https://developer.chrome.com/docs/webstore/program-policies/quality-guidelines), [Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) and [prominent disclosure](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements).
-2. **Permission justifications.** Use one reason per row above. Confirm no extra grant, optional placeholder, remote script or host pattern in the ZIP. Check [least privilege](https://developer.chrome.com/docs/webstore/program-policies/permissions), [MV3 code requirements](https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements) and [extension CSP](https://developer.chrome.com/docs/extensions/reference/manifest/content-security-policy).
-3. **Privacy fields.** Reconcile the live [dashboard](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) with actual API use. Disclose local browsing history/domain handling and user activity (focus, idle, foreground sound flags, tab events and time) explicitly. Map to Web history and User activity when those categories apply. Do not select “no user data” solely because nothing leaves the device. Verify current definitions for incidental Tab fields and any changed categories. No intended collection of website content, authentication information, input, precise location, financial or health records. Review any ambiguous case before certifying. State no remote code after audit, no data sale, unrelated use or credit assessment.
-4. **Public policy.** Provide a reachable static HTTPS privacy URL in the dashboard. Put an affirmative Limited Use statement on the project homepage or one click away. Include publisher contact, effective date, retention, sharing parties (none for extension data), deletion, limitations and actual practices. Check [privacy policy requirements](https://developer.chrome.com/docs/webstore/program-policies/privacy). Review separately any website hosting logs or voluntarily submitted support email. Do not claim those services never receive data.
-5. **Final review.** Test packaged consent and decline, permission prompts, incognito denial, no remote traffic, deletion, export, migration and failures. Archive sanitized results, dependency notices, test versions and dated policy review. Repeat on permission, grouping, retention, distribution or data-practice changes. Obtain applicable legal review for the publisher's launch jurisdictions. Compliance and approval remain unverified until release review.
+### Owner-supplied publisher details · 21 December 2026
+
+- **Publisher name:** Amanodec.
+- **Public privacy and support contact:** amansharmaofficial27@gmail.com.
+- **Website and support URL:** https://internetreceipt.pages.dev.
+- **Public privacy policy URL:** https://internetreceipt.pages.dev/privacy.
+- **Policy effective date:** 21 December 2026.
+- **Developer account status:** Verification pending, as reported by the owner; dashboard status has not been independently checked.
+
+These details are supplied for submission preparation. Live policy access and consistency with the packaged policy remain unverified: the web tool could not open either URL, and the terminal DNS lookup failed on 21 December 2026. Confirm the hosted policy includes the publisher, contact and effective date, review its disclosures against the final build, and set the policy URL in the Developer Dashboard before submission. This record does not authorize submission or publication.
+
+Verified against official Google Chrome Web Store documentation on 21 December 2026:
+- [Quality guidelines (Single Purpose)](https://developer.chrome.com/docs/webstore/program-policies/quality-guidelines)
+- [Permissions & least privilege](https://developer.chrome.com/docs/webstore/program-policies/permissions)
+- [User Data FAQ & local data disclosure](https://developer.chrome.com/docs/webstore/user_data)
+- [Privacy practices tab in the Developer Dashboard](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy)
+- [Limited Use policy](https://developer.chrome.com/docs/webstore/program-policies/limited-use)
+- [Privacy policy requirements](https://developer.chrome.com/docs/webstore/program-policies/privacy)
+- [Manifest V3 & remote code requirements](https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements)
+
+### 1. Single-purpose declaration (copy-paste)
+
+> Turn activity in this browser profile into private local daily and weekly browsing receipts, playful recaps, optional receipt or personality PNG exports, and voluntary site time or Focus controls tied to those receipts.
+
+### 2. Permission justifications (copy-paste)
+
+No `host_permissions`, `history`, `cookies`, `scripting`, `content_scripts`, or `webRequest` are requested.
+
+- **`tabs`:** Required after explicit tracking consent to read the committed URL of the active tab in the focused regular window, extract only its grouped registrable domain (ignoring paths, query parameters, titles, and page content), check its audible/muted state for foreground time estimation, and count regular tab openings and closures without saving URLs. Also used to activate the extension's own `options.html#intervention` page when a user-configured site rule or Focus rule triggers, and to close a matching blocked Focus tab only if the user deliberately clicks Return to focus. `activeTab` is insufficient because foreground time estimation across site switches operates passively during browsing without per-navigation toolbar clicks.
+- **`idle`:** Required to query device idle and screen-lock states (`chrome.idle.queryState` and `onStateChanged`) against the user's configured inactivity threshold (default 3 minutes; 1, 3, 5, or 10 minutes) so browsing time stops counting when the user steps away or locks the screen.
+- **`storage`:** Required to persist consent/pause state, AES-GCM encrypted local receipts, optional domain-free summaries, voluntary site rules, Focus session timer state, preferences, and session-scoped tracking markers locally (`chrome.storage.local`, `chrome.storage.session`, and profile IndexedDB). `chrome.storage.sync` is never used.
+- **`alarms`:** Required to schedule 60-second accounting checkpoints, daily retention cleanup, optional Focus completion checks, and the optional opt-in daily receipt reminder in an event-driven Manifest V3 service worker without persistent background pages.
+- **`favicon`:** Required to load existing browser-cached website icons (`_favicon/`) for grouped domain roots inside private popup and Overview receipts, falling back to letter monograms when unavailable, with zero host permissions or network requests.
+- **`notifications` (declared in `optional_permissions`):** Requested at runtime only when the user explicitly opts into Gentle alerts for voluntary website budgets. Displays generic silent notices with no domain names, visit counts, or browsing figures, and is automatically revoked if Gentle alerts are disabled or all Gentle rules are removed.
+
+### 3. Remote code & Limited Use declarations (copy-paste)
+
+- **Are you using remote code?** Select **`No, I am not using remote code`** (`No`). Evidence: all JavaScript, CSS, Geist fonts, character illustrations, and PNG assets are bundled in the extension package; CSP enforces `script-src 'self'; object-src 'self'; connect-src 'none'`; zero external `<script>` tags, zero `eval()` / `new Function()`, and zero `fetch`/`XHR`/`WebSocket` calls.
+- **Limited Use certifications:** Check all three affirmations:
+  1. I do not sell or transfer user data to third parties, outside of the approved use cases.
+  2. I do not use or transfer user data for purposes that are unrelated to my item's single purpose.
+  3. I do not use or transfer user data to determine creditworthiness or for lending purposes.
+
+### 4. Privacy Practices dashboard answers
+
+- **Does local-only processing count as data collection?** **Yes.** Under Google's [User Data FAQ](https://developer.chrome.com/docs/webstore/user_data), extensions must disclose user data handling even when data is processed and stored exclusively on the user's device and never sent to external servers. **Do not** select `"I do not collect any user data"`.
+- **What user data do you plan to collect from users now or in the future?**
+  - **`Web history` - CHECK YES:** After explicit consent, processes active regular-window tab URLs transiently to store local grouped registrable domains, visit counts, and time estimates.
+  - **`User activity` - CHECK YES:** Observes focused regular window state, idle/lock state, foreground tab audible/muted flags, regular tab open/close counts, and browsing duration.
+  - **All other categories - UNCHECKED:** Does **not** collect personally identifiable information (PII), health information, financial/payment accounts or transactions, authentication info, personal communications (emails/chats/messages), precise location, or scraped website content. *(Optional daily reflections, website notes, and Focus intentions stay plain user-authored text sealed locally in AES-GCM storage and omitted from popup, intervention, summary, and public export views; Time Valuation stores only a self-entered hypothetical hourly rate and currency locally, not financial or payment data.)*
+- **Mandatory external Privacy Policy URL:** Host a live, publicly accessible static `https://...` privacy policy page (matching `tracker/public/privacy.html`, including publisher contact details and an effective date) and paste its URL into the CWS Developer Dashboard Privacy Practices tab before submission. The bundled offline `privacy.html` satisfies in-product accessibility, not the store listing URL requirement.
+
+### 5. Reviewer instructions & checklist before Publish
+
+**Testing instructions for Chrome Web Store reviewers (copy-paste):**
+> 1. Everything starts off until the user clicks "Start tracking" on first-install onboarding (`options.html`). Unconsented views, incognito windows (`"incognito": "not_allowed"`), and paused states record nothing.
+> 2. After consent, the toolbar badge (enabled by default, switchable off in Settings -> Appearance & voice) displays only today's compact estimated time for the active grouped domain.
+> 3. Website budgets (`Gentle`, `Mindful`, `Strict`) start empty (`0` configured rules) and Focus sessions default to `Timer only` with no blocking. Site limits and Focus `Block distractions` / `Allowlist only` rules activate only when explicitly configured by the user.
+> 4. When a user-configured rule or Focus block triggers, the extension opens/focuses its own `options.html#intervention` page in that window without inspecting or altering third-party page contents. Blocked website tabs are never closed automatically on navigation, timeout, or clicking "End session". Tab removal (`chrome.tabs.remove`) runs only during a Focus block when the user deliberately clicks "Return to focus", closing only the still-matching inactive blocked tab.
+> 5. Daily receipt reminders are off by default; enabling them uses a local toolbar dot and `chrome.action.openPopup` during verified active browsing without requiring notification permission. Optional `notifications` permission is requested only if the user explicitly enables Gentle alerts for a website budget.
+> 6. Before clicking "Start Focus", an explicit disclosure above the button informs the user that timed Focus/break completion opens the toolbar popup once during active browsing (with an opt-out toggle right above Start or in Settings).
+> 7. All data stays locally in the profile (AES-GCM sealed records). Zero remote network requests (`connect-src 'none'`). Exported receipt PNGs default to "Numbers only" (site names hidden) unless explicitly revealed by the user before saving or invoking the browser/OS share chooser.
+
+**Remaining pre-submission items (external to extension code):**
+1. Publish a live static HTTPS Privacy Policy URL (based on `tracker/public/privacy.html`, adding publisher contact info and effective date) and set it in the CWS Developer Dashboard.
+2. Provide accurate CWS listing copy (including first-install `tabs` "Read your browsing history" warning context) and fictional screenshots clearly labeled as samples.
+3. Complete final release checks in real Google Chrome (consent/decline, permission prompts, incognito denial, zero remote network requests, deletion/reset, screen reader, and 200% zoom) before submitting.
 
 ## Expansion privacy review
 
@@ -173,5 +235,13 @@ Standard site selection never approves a rule, intention, Focus list or amount. 
 ### Before any expanded distribution
 
 Update the actual welcome, controls, policy, store copy, permission justifications and data inventory together for the exact features shipped. Review Web history and User activity handling, user-entered valuation and any applicable financial-information category, the scope of browser control, optional audio and optional Gentle notification permission. Revisit [disclosure requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements) and [Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use). Verify fresh and upgraded binaries, denial, revocation, partial failure, no-network operation and deletion. Compliance remains unverified until review.
+
+### Reviewer notes: automated tab controls and popup behavior
+
+- **Voluntary site budgets and Focus blocking:** New profiles start with zero site rules (`rules: {}`, `alerts: false` in `tracker/src/policy.ts`) and Focus defaults to `Timer only` (`policy: 'timer'` in `tracker/src/focus-ui.tsx`), which applies no site restrictions. Site budgets, visit prompts, and Focus `Block distractions` / `Allowlist only` rules activate only after explicit user configuration.
+- **Helper tab switching and deliberate tab closure:** When a user-configured site rule or Focus block triggers in the active regular window, `ChromeGuard` (`tracker/src/guard.ts`) prepares and activates the extension's own `options.html#intervention` page (`chrome.tabs.update`). Only `ChromeGuard.dismiss()` calls `chrome.tabs.remove` on the source website tab, and strictly when `action === 'Focus'`, the user deliberately clicks **Return to focus**, and the inactive tab in the same window still matches the blocked grouped domain. Clicking **End session**, answering Priority 1 budget/visit slips, or changing tabs never closes user pages.
+- **Daily receipt reminders off by default:** `initial()` (`tracker/src/core.ts`) sets `reminder.enabled` to `false`. `ChromeReminder.openPopup()` (`tracker/src/reminder.ts`) calls `chrome.action.openPopup` for reminders only after explicit opt-in in Settings, on a date with recorded activity, while tracking is on and the user is freshly verified active in a regular window.
+- **Disclosed Focus completion popups:** `initialFocus()` (`tracker/src/focus.ts`) enables `autoOpen: true` by default so timed Focus/break completion opens the toolbar popup once during active foreground browsing (with a toolbar dot fallback if missed or disabled). `FocusPage` discloses this directly above **Start Focus** before a session begins, and users can disable it in the Focus page disclosure or in `Settings → Appearance & voice`.
+- **First-install onboarding tab:** `tracker/entrypoints/background.ts` opens `options.html` once only when `details.reason === 'install'` (never on extension updates).
 
 **Owner-only 0.5.9 recovery.** The one-time private recovery attachment accepted a user-selected local JSON aggregate file, with grouped website keys, visit counts and rounded duration labels. It is encrypted using the same profile key, follows detailed retention and date/reset erasure, and excludes currently excluded sites at import. It never enters automatic tracking, public prints, character selection, comparative totals or the numbers archive. The extension has no browsing-history permission and never reads the browser History database. The user-run local recovery and saved files remain outside the extension's deletion boundary. The owner confirmed attachment and 0.5.11 removed the import path.

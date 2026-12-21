@@ -256,6 +256,10 @@ bdi {
   font-size: 0.875rem;
   min-height: 40px;
 }
+a.text-btn {
+  display: inline-flex;
+  align-items: center;
+}
 .icon-btn {
   display: inline-flex;
   align-items: center;

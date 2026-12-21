@@ -200,3 +200,23 @@ it('distinguishes a failed Focus list read and fences a response for a replaced 
  await act(()=>reveal());focus.session!.id=crypto.randomUUID();await act(()=>render());
  await act(()=>release(['example.com']));expect(dom.document.querySelector('.focus-list-preview')).toBeNull();
 });
+
+it('defaults reminders off, rules empty, Focus to Timer only, and discloses Focus auto-open before Start Focus',async()=>{
+ const {dom,React,act,createRoot}=await installDom('#focus');lastAct=act;
+ Object.defineProperty(dom.document,'hasFocus',{value:()=>true});
+ const {initial}=await import('../src/core');
+ const {FocusPage}=await import('../src/focus-ui');
+ const defaults=initial('UTC');
+ expect(defaults.reminder.enabled).toBe(false);
+ expect(defaults.features.rules).toEqual({});
+
+ const root=createRoot(dom.document.getElementById('root')!);activeRoot=root;
+ const base=sampleReport({focus:{badge:true,sound:false,autoOpen:true,session:null,slip:null,completion:null}});
+ await act(async()=>{root.render(React.createElement(FocusPage,{report:base,busy:false,act:async()=>{},loadList:async()=>[],refresh:async()=>{},onOpenDaily:()=>{}}));});
+ const timerRadio=Array.from(dom.document.querySelectorAll('label')).find(l=>l.textContent?.includes('Timer only'))?.querySelector('input') as HTMLInputElement;
+ expect(timerRadio.checked).toBe(true);
+ expect(dom.document.body.textContent).toContain('opens the toolbar popup once (toggle this off below)');
+
+ await act(async()=>{root.render(React.createElement(FocusPage,{report:{...base,focus:{...base.focus,autoOpen:false}},busy:false,act:async()=>{},loadList:async()=>[],refresh:async()=>{},onOpenDaily:()=>{}}));});
+ expect(dom.document.body.textContent).toContain('Completion popup is off; a toolbar dot marks finished timers.');
+});

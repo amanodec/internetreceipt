@@ -264,7 +264,7 @@ export function RecoveredPaper({receipt}:{receipt:RecoveredReceipt}){
     <div className="paper-total"><span>Other estimate</span><strong>{receipt.estimate??'--'}</strong></div>
     <div className="paper-counts"><span>{receipt.rows.reduce((sum,row)=>sum+row.visits,0)} history visits</span><span>{receipt.rows.length} sites</span></div>
     <div className="dashed"/>
-    <p className="paper-small">Reconstructed from Brave history. Other estimates use navigation gaps capped at three minutes. The time columns can overlap. Idle, tab switches and sound activity may be missing.</p>
+    <p className="paper-small">Reconstructed from browser history. Other estimates use navigation gaps capped at three minutes. The time columns can overlap. Idle, tab switches and sound activity may be missing.</p>
     <p className="paper-footer">Your internet, itemized.</p>
   </article>;
 }

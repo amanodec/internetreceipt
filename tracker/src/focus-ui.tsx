@@ -356,6 +356,12 @@ export function FocusPage({
               </label>
               {intentionError && <p role="alert" className="small">{intentionError}</p>}
 
+              <p className="quiet small">
+                {focus.autoOpen
+                  ? 'When a timed session or break ends during active browsing, InternetReceipt opens the toolbar popup once (toggle this off below).'
+                  : 'Completion popup is off; a toolbar dot marks finished timers.'}
+              </p>
+
               <button
                 className="button primary"
                 disabled={busy || !focusValid || !breakValid || !listValid || !intentionValid} aria-busy={busy||undefined}
@@ -383,7 +389,7 @@ export function FocusPage({
           )}
 
           <details className="focus-prefs-disclosure">
-            <summary>Toolbar badge &amp; completion chime</summary>
+            <summary>Toolbar badge, popup &amp; chime</summary>
             <FocusPreferences report={report} busy={busy} act={act} setChimeNote={setChimeNote} />
           </details>
           </>}

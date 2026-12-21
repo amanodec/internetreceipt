@@ -1,3 +1,14 @@
+# UX phase K (Chrome Web Store compliance & closeout) · 21 December 2026
+
+Following owner approval of Issues 1, 2, and 3, Issue 4 finalized Chrome Web Store submission documentation with zero application code changes or rebuilds:
+
+- **Issues 1-3 preserved in staged candidate (`tracker/.output/ux-phase-k3/chrome-mv3/`):** Plain-English onboarding disclosure above `Start tracking`, bundled offline `privacy.html` / `privacy.css` linked from onboarding and Settings (12/12 automated checks + owner review); voluntary controls, pre-start Focus completion popup disclosure, and CWS reviewer notes (11/11 manual checks + owner review); production name `InternetReceipt` and browser-neutral UI copy (5/5 manual checks + owner review, `manifest.json` unchanged except `name`, `background.js` SHA-256 unchanged from pre-Phase-K `0.6.1` baseline).
+- **Issue 4 submission materials documented in [PRIVACY.md](../PRIVACY.md#chrome-web-store-submission-worksheet):** Added copy-paste-ready CWS Developer Dashboard declarations for Single Purpose, individual permissions (`tabs` including `activeTab` insufficiency, `idle`, `storage`, `alarms`, `favicon`, and optional `notifications`), remote code (`No`), Limited Use certifications, Privacy Practices questionnaire (`Web history` and `User activity` marked Yes because local-only storage counts as data handling under official CWS User Data policy; `"I do not collect any user data"` left unchecked), and CWS reviewer testing instructions, cross-checked against current `developer.chrome.com` policy documentation.
+- **Live main build updated:** Built `tracker/.output/chrome-mv3/` and mirrored byte-for-byte into `tracker/.output/ux-phase-a/chrome-mv3/` (`diff -rq` matched `ux-phase-k3/chrome-mv3/` with zero differences, `background.js` SHA-256 `377d1c95b0e32ab7d0c9e5c4b07984ebeb9ebb5de636610aa9f791767453aa5e` unchanged vs `ux-phase-j`, `manifest.json` changed only `name` to `InternetReceipt`), while preserving `ux-phase-j`, `ux-phase-k1`..`k3`, earlier phase snapshots, and `internetreceipt-private-0.6.1.zip`.
+- **External prerequisites before submission:** Live hosted static `https://...` privacy policy URL in the CWS Developer Dashboard, final CWS listing text/fictional screenshots, real Google Chrome compatibility/screen-reader/200% zoom checks, and generating the store submission ZIP when ready.
+
+---
+
 # UX phase J (Weekly Wrapped) · 20 December 2026
 
 Private candidate for the owner-authorized Weekly Wrapped phase. [Acceptance cases](review/ux-phase-j/acceptance.md) were written before implementation. See the [review guide](review/ux-phase-j/REVIEW.md) and [roadmap closeout](../UX-POLISH.md#phase-j-closeout--20-december-2026).

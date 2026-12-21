@@ -1,7 +1,7 @@
 import { defineConfig } from 'wxt';
 export default defineConfig({
   manifest: {
-    name:'InternetReceipt · Private build',
+    name:'InternetReceipt',
     description:'Your internet, itemized. Private local daily and weekly browsing estimates.',
     version:'0.6.1',
     minimum_chrome_version:'120',

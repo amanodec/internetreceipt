@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "manifestName": "InternetReceipt",
+  "manifestOnlyNameChanged": true,
+  "backgroundShaMatchesPrimary": true,
+  "errors": [],
+  "consoleErrors": [],
+  "remoteRequests": [],
+  "stagedDir": "/Users/amansharma/Desktop/internetreciept/tracker/.output/ux-phase-k3/chrome-mv3"
+}
